@@ -35,6 +35,13 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 | Cambiar estado | `PATCH /vehiculos/{id}/estado` | `PATCH /flota/vehiculos/{vehiculo_id}/estado` | PATCH | `vehiculos:escribir` | [ ] |
 | Verificar localidad | `GET /localidades/verificar?lat&lng` | `GET /flota/localidades/verificar?lat&lng` | GET | `vehiculos:leer` | [ ] |
 
+> **Contrato real del CRUD de Flota** (verificado contra el código, no solo la
+> tabla): `verificar localidad` responde **siempre 200** con
+> `{ "dentroDeBogota": bool, "localidad": {"codigo","nombre"} | null }`. Un
+> punto fuera de Bogotá da `dentroDeBogota: false` y `localidad: null`, no un
+> error. `cambiar estado` repite estado -> `409 transicion_invalida`; enviar
+> una `ubicacion` fuera de Bogotá al finalizar da `400 fuera_de_bogota`.
+
 ### Scopes que pide el token del MID
 
 El MID solicita un token OAuth2 (client credentials) con el conjunto:

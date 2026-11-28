@@ -74,7 +74,13 @@ class FlotaClient(BaseGatewayClient):
         return self.request("PATCH", f"/vehiculos/{vehiculo_id}/estado", json=cuerpo)
 
     def verificar_localidad(self, lat: float, lng: float) -> dict[str, Any]:
-        """GET /flota/localidades/verificar?lat&lng (scope vehiculos:leer)."""
+        """GET /flota/localidades/verificar?lat&lng (scope vehiculos:leer).
+
+        El CRUD de Flota responde siempre 200 con la forma:
+            { "dentroDeBogota": bool, "localidad": {"codigo", "nombre"} | null }
+        Un punto fuera de Bogota devuelve `dentroDeBogota: false` y
+        `localidad: null` (no es un error). Coordenadas fuera de rango -> 400.
+        """
         return self.request(
             "GET", "/localidades/verificar", params={"lat": lat, "lng": lng}
         )

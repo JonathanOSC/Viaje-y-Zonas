@@ -44,7 +44,8 @@ class Settings(BaseSettings):
     scope_vehiculo_escribir: str = "vehiculos:escribir"
 
     # Transporte HTTP: tiempo máximo de espera y reintentos de fallos transitorios.
-    http_timeout_s: float = 10.0
+    # Alineado con el estándar del clúster (CRUD y MID de Flota): 3s / 2 / 0.2.
+    http_timeout_s: float = 3.0
     http_max_reintentos: int = 2
     http_backoff_s: float = 0.2
 
