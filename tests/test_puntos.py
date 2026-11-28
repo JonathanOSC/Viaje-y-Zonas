@@ -1,17 +1,18 @@
 """Pruebas de punto-en-polígono (geocerca) para Viajes y zonas.
 
-Resultado esperado documentado para cada punto de prueba.
+Resultado esperado documentado para cada punto de prueba. Las zonas son la
+propuesta de Flota (ApiFlota, docs/semilla.md); ver docs/zonas-semilla.md.
 
-Caso de prueba | Punto (lat, lng) | Resultado esperado
----------------|------------------|-------------------
-P1 | Dentro zona prohibida (zona-0001) | permitida: false, zona: "Zona Prohibida - Centro Comercial Andino"
-P2 | Dentro zona recargo (zona-0002) | permitida: true, zona: "Zona Recargo - Aeropuerto El Dorado"
-P3 | Dentro zona parqueo (zona-0003) | permitida: true, zona: "Zona Parqueo - Parque de la 93"
-P4 | Dentro zona parqueo (zona-0004) | permitida: true, zona: "Zona Parqueo - Zona T"
-P5 | Fuera de todas las zonas | permitida: true, zonas: []
+Caso | Punto (lat, lng) | Resultado esperado
+-----|------------------|-------------------
+P1 | Dentro zona prohibida  | permitida: false, zona: "Prohibida Centro"
+P2 | Dentro zona recargo    | permitida: true, zona: "Recargo Oriente"
+P3 | Dentro zona parqueo    | permitida: true, zona: "Parqueo Sur"
+P4 | Fuera de todas         | permitida: true, zonas: []
+P5 | Borde compartido       | permitida: true, zonas: Occidente y Sur
 
-Estas coordenadas están dentro de los polígonos definidos en scripts/seed.py
-y acordadas con Flota (mismo área donde siembra vehículos).
+Estas coordenadas están dentro de los polígonos definidos en
+services/viajes-crud/app/db/seed.py (fuente de verdad), acordados con Flota.
 """
 
 from __future__ import annotations
@@ -21,52 +22,52 @@ from typing import Any, Dict
 import pytest
 
 
-# Puntos de prueba con resultado esperado documentado
+# Puntos de prueba con resultado esperado documentado.
 PUNTOS_PRUEBA = [
     {
-        "nombre": "Dentro zona prohibida (zona-0001)",
-        "lat": 4.7115,
-        "lng": -74.0710,
+        "nombre": "Dentro zona prohibida",
+        "lat": 4.7110,
+        "lng": -74.07165,
         "esperado_permitida": False,
-        "esperado_zonas": ["Zona Prohibida - Centro Comercial Andino"],
+        "esperado_zonas": ["Prohibida Centro"],
         "esperado_tipos": ["prohibida"],
     },
     {
-        "nombre": "Dentro zona recargo (zona-0002)",
-        "lat": 4.7080,
-        "lng": -74.0740,
+        "nombre": "Dentro zona recargo",
+        "lat": 4.7110,
+        "lng": -74.0702,
         "esperado_permitida": True,
-        "esperado_zonas": ["Zona Recargo - Aeropuerto El Dorado"],
+        "esperado_zonas": ["Recargo Oriente"],
         "esperado_tipos": ["recargo"],
     },
     {
-        "nombre": "Dentro zona parqueo (zona-0003)",
-        "lat": 4.7140,
-        "lng": -74.0690,
+        "nombre": "Dentro zona parqueo",
+        "lat": 4.7092,
+        "lng": -74.0720,
         "esperado_permitida": True,
-        "esperado_zonas": ["Zona Parqueo - Parque de la 93"],
-        "esperado_tipos": ["parqueo"],
-    },
-    {
-        "nombre": "Dentro zona parqueo (zona-0004)",
-        "lat": 4.7060,
-        "lng": -74.0660,
-        "esperado_permitida": True,
-        "esperado_zonas": ["Zona Parqueo - Zona T"],
+        "esperado_zonas": ["Parqueo Sur"],
         "esperado_tipos": ["parqueo"],
     },
     {
         "nombre": "Fuera de todas las zonas",
-        "lat": 4.7200,
-        "lng": -74.0800,
+        "lat": 4.7125,
+        "lng": -74.0721,
         "esperado_permitida": True,
         "esperado_zonas": [],
         "esperado_tipos": [],
     },
+    {
+        "nombre": "Borde compartido entre los dos parqueos",
+        "lat": 4.7090,
+        "lng": -74.0730,
+        "esperado_permitida": True,
+        "esperado_zonas": ["Parqueo Occidente", "Parqueo Sur"],
+        "esperado_tipos": ["parqueo"],
+    },
 ]
 
 
-@pytest.mark.parametro("caso", PUNTOS_PRUEBA)
+@pytest.mark.parametrize("caso", PUNTOS_PRUEBA)
 def test_verificar_punto_resultado_esperado(zona_repo, caso: Dict[str, Any]):
     """Verifica que verificar_punto devuelve el resultado esperado para cada punto."""
     resultado = zona_repo.verificar_punto(lat=caso["lat"], lng=caso["lng"])
@@ -92,7 +93,7 @@ def test_verificar_punto_resultado_esperado(zona_repo, caso: Dict[str, Any]):
 
     for tipo_esperado in caso["esperado_tipos"]:
         assert tipo_esperado in tipos_encontrados, (
-            f"[{caso['nombre']}] Se esperaba un zona de tipo '{tipo_esperado}' pero se obtuvo {tipos_encontrados}"
+            f"[{caso['nombre']}] Se esperaba una zona de tipo '{tipo_esperado}' pero se obtuvo {tipos_encontrados}"
         )
 
     # Si está dentro de una zona prohibida, NO debe estar permitida
@@ -104,7 +105,7 @@ def test_verificar_punto_resultado_esperado(zona_repo, caso: Dict[str, Any]):
 
 def test_verificar_punto_prohibida_no_permitida(zona_repo):
     """Caso crítico: un punto dentro de zona prohibida debe dar permitida=false."""
-    resultado = zona_repo.verificar_punto(lat=4.7115, lng=-74.0710)
+    resultado = zona_repo.verificar_punto(lat=4.7110, lng=-74.07165)
     assert resultado["permitida"] is False
     assert any(z["tipo"] == "prohibida" for z in resultado["zonas"])
     assert any("Prohibida" in z["nombre"] for z in resultado["zonas"])
@@ -112,6 +113,6 @@ def test_verificar_punto_prohibida_no_permitida(zona_repo):
 
 def test_verificar_punto_fuera_todas_permitida(zona_repo):
     """Caso crítico: un punto fuera de todas las zonas debe dar permitida=true."""
-    resultado = zona_repo.verificar_punto(lat=4.7200, lng=-74.0800)
+    resultado = zona_repo.verificar_punto(lat=4.7125, lng=-74.0721)
     assert resultado["permitida"] is True
     assert resultado["zonas"] == []

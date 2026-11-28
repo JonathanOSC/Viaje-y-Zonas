@@ -3,87 +3,92 @@
 ## Resumen
 
 Este documento registra las **4 zonas semilla** deterministas acordadas con el grupo **Flota**
-desde el primer día, para el grupo **Viajes y zonas** (issue #3).
+(issue #3), para el grupo **Viajes y zonas**.
+
+Son la **propuesta de Flota** (`ApiFlota`, `docs/semilla.md`): rectángulos sobre la misma
+cuadrícula de **Suba (Bogotá)** donde Flota siembra sus 30 vehículos, centrada en
+`4.7110, -74.0721`. Comparten bordes pero **no se traslapan**, y dejan una franja sin zona para
+poder probar `permitida: true` fuera de todas las zonas.
 
 Las coordenadas están en **GeoJSON [longitud, latitud]**, **SRID 4326** (WGS 84), con anillo
-cerrado (primer punto = último punto). Cubren la misma área de Bogotá donde Flota siembra sus
-vehículos (punto de referencia: `4.7110, -74.0721`).
+cerrado (primer punto = último punto).
+
+> **Fuente única de verdad:** `services/viajes-crud/app/db/seed.py`. Este documento y
+> `scripts/seed.py` deben reflejar exactamente esas coordenadas.
 
 ## Zonas semilla
 
-| id | nombre | tipo | coordenadas aproximadas (centro) |
+| id | nombre | tipo | recuadro (lng / lat) |
 |---|---|---|---|
-| `zona-0001` | Zona Prohibida - Centro Comercial Andino | prohibida | `4.7120, -74.0710` |
-| `zona-0002` | Zona Recargo - Aeropuerto El Dorado | recargo | `4.7080, -74.0740` |
-| `zona-0003` | Zona Parqueo - Parque de la 93 | parqueo | `4.7140, -74.0690` |
-| `zona-0004` | Zona Parqueo - Zona T | parqueo | `4.7060, -74.0660` |
+| `zona-prohibida-centro` | Prohibida Centro | prohibida | lng -74.0719..-74.0714 · lat 4.7107..4.7113 |
+| `zona-recargo-oriente` | Recargo Oriente | recargo | lng -74.0710..-74.0694 · lat 4.7086..4.7134 |
+| `zona-parqueo-occidente` | Parqueo Occidente | parqueo | lng -74.0748..-74.0730 · lat 4.7086..4.7134 |
+| `zona-parqueo-sur` | Parqueo Sur | parqueo | lng -74.0730..-74.0710 · lat 4.7086..4.7100 |
 
 ## Detalle de polígonos
 
-### zona-0001 — Prohibida (Centro Comercial Andino)
+### zona-prohibida-centro — Prohibida Centro
 
-Polígono cuadrado alrededor de `(-74.0710, 4.7120)`.
+Contiene el vehículo `veh-0016` de Flota, para poder ver la regla de descartar por zona
+prohibida (pero no contiene a todos, para que la demostración siempre produzca al menos una
+recomendación).
 
 ```json
 {
   "type": "Polygon",
   "coordinates": [[
-    [-74.0725, 4.7105],
-    [-74.0695, 4.7105],
-    [-74.0695, 4.7135],
-    [-74.0725, 4.7135],
-    [-74.0725, 4.7105]
+    [-74.0719, 4.7107],
+    [-74.0714, 4.7107],
+    [-74.0714, 4.7113],
+    [-74.0719, 4.7113],
+    [-74.0719, 4.7107]
   ]]
 }
 ```
 
-### zona-0002 — Recargo (Aeropuerto El Dorado)
+### zona-recargo-oriente — Recargo Oriente
 
-Polígono cuadrado alrededor de `(-74.0740, 4.7080)`.
+Aquí se finaliza el viaje en el **paso 7 de la demostración** (aplica el recargo del 20%).
 
 ```json
 {
   "type": "Polygon",
   "coordinates": [[
-    [-74.0755, 4.7065],
-    [-74.0725, 4.7065],
-    [-74.0725, 4.7095],
-    [-74.0755, 4.7095],
-    [-74.0755, 4.7065]
+    [-74.0710, 4.7086],
+    [-74.0694, 4.7086],
+    [-74.0694, 4.7134],
+    [-74.0710, 4.7134],
+    [-74.0710, 4.7086]
   ]]
 }
 ```
 
-### zona-0003 — Parqueo (Parque de la 93)
-
-Polígono cuadrado alrededor de `(-74.0690, 4.7140)`.
+### zona-parqueo-occidente — Parqueo Occidente
 
 ```json
 {
   "type": "Polygon",
   "coordinates": [[
-    [-74.0705, 4.7125],
-    [-74.0675, 4.7125],
-    [-74.0675, 4.7155],
-    [-74.0705, 4.7155],
-    [-74.0705, 4.7125]
+    [-74.0748, 4.7086],
+    [-74.0730, 4.7086],
+    [-74.0730, 4.7134],
+    [-74.0748, 4.7134],
+    [-74.0748, 4.7086]
   ]]
 }
 ```
 
-### zona-0004 — Parqueo (Zona T)
-
-Polígono cuadrado alrededor de `(-74.0660, 4.7060)`.
+### zona-parqueo-sur — Parqueo Sur
 
 ```json
 {
   "type": "Polygon",
   "coordinates": [[
-    [-74.0675, 4.7045],
-    [-74.0645, 4.7045],
-    [-74.0645, 4.7075],
-    [-74.0675, 4.7075],
-    [-74.0675, 4.7045]
+    [-74.0730, 4.7086],
+    [-74.0710, 4.7086],
+    [-74.0710, 4.7100],
+    [-74.0730, 4.7100],
+    [-74.0730, 4.7086]
   ]]
 }
 ```
@@ -99,11 +104,11 @@ Polígono cuadrado alrededor de `(-74.0660, 4.7060)`.
 ## Idempotencia
 
 La semilla se carga con `ON CONFLICT (id) DO UPDATE`, por lo que reejecutar
-`python scripts/seed.py` no duplica zonas y mantiene los datos deterministas.
+`python scripts/seed.py` (o `python -m app.db.seed` dentro de `services/viajes-crud`) no duplica
+zonas y mantiene los datos deterministas.
 
 ## Acuerdo con Flota
 
-Estas coordenadas deben acordarse con el grupo **Flota desde el primer día** y cubrir la misma
-área donde Flota siembra sus vehículos (30 vehículos semilla repartidos en una zona de la ciudad,
-según el contrato de Flota). Cualquier cambio debe coordinarse entre ambos grupos y reflejarse
-en este documento y en `scripts/seed.py`.
+Estas coordenadas corresponden a la propuesta de Flota y cubren la misma área donde Flota siembra
+sus 30 vehículos. Cualquier cambio debe coordinarse entre ambos grupos y reflejarse en
+`services/viajes-crud/app/db/seed.py` (fuente de verdad) y en este documento.

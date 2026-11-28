@@ -1,140 +1,68 @@
-"""Carga datos semilla deterministas en la tabla `zonas`.
+"""Carga los datos semilla de Viajes y zonas.
 
-Las 4 zonas semilla están acordadas con Flota y cubren la misma área donde
-Flota siembra sus vehículos (Bogotá, alrededor de 4.7110, -74.0721).
+Fuente única de verdad: `services/viajes-crud/app/db/seed.py`. Este script es
+solo un atajo desde la raíz del repo (p. ej. `python scripts/seed.py`) que
+delega en esa implementación, para no duplicar las coordenadas de las zonas.
 
-Tipos: 1 prohibida, 1 recargo, 2 parqueo.
+Las 4 zonas (1 prohibida, 1 recargo, 2 parqueo) son la propuesta de Flota
+(ApiFlota, docs/semilla.md) sobre la cuadrícula de Suba donde Flota siembra sus
+30 vehículos. Idempotente: reejecutar no duplica zonas.
 
 Uso:
-    python scripts/seed.py
-
-Es idempotente: reejecutar no duplica zonas.
+    DATABASE_URL=postgresql+psycopg://... python scripts/seed.py
 """
 
 from __future__ import annotations
 
-import json
+import importlib.util
 import os
 import sys
 from pathlib import Path
 
 try:
     from dotenv import load_dotenv
+
     load_dotenv()
-except Exception:
+except Exception:  # noqa: BLE001 - dotenv es opcional
     pass
 
-import psycopg2
-from psycopg2.extras import RealDictCursor
+from sqlalchemy import create_engine
 
-# Coordenadas acordadas con Flota (área Bogotá, cerca del punto semilla de vehículos)
-ZONAS_SEED = [
-    {
-        "id": "zona-0001",
-        "nombre": "Zona Prohibida - Centro Comercial Andino",
-        "tipo": "prohibida",
-        "poligono": {
-            "type": "Polygon",
-            "coordinates": [[
-                [-74.0725, 4.7105],
-                [-74.0695, 4.7105],
-                [-74.0695, 4.7135],
-                [-74.0725, 4.7135],
-                [-74.0725, 4.7105],
-            ]],
-        },
-    },
-    {
-        "id": "zona-0002",
-        "nombre": "Zona Recargo - Aeropuerto El Dorado",
-        "tipo": "recargo",
-        "poligono": {
-            "type": "Polygon",
-            "coordinates": [[
-                [-74.0755, 4.7065],
-                [-74.0725, 4.7065],
-                [-74.0725, 4.7095],
-                [-74.0755, 4.7095],
-                [-74.0755, 4.7065],
-            ]],
-        },
-    },
-    {
-        "id": "zona-0003",
-        "nombre": "Zona Parqueo - Parque de la 93",
-        "tipo": "parqueo",
-        "poligono": {
-            "type": "Polygon",
-            "coordinates": [[
-                [-74.0705, 4.7125],
-                [-74.0675, 4.7125],
-                [-74.0675, 4.7155],
-                [-74.0705, 4.7155],
-                [-74.0705, 4.7125],
-            ]],
-        },
-    },
-    {
-        "id": "zona-0004",
-        "nombre": "Zona Parqueo - Zona T",
-        "tipo": "parqueo",
-        "poligono": {
-            "type": "Polygon",
-            "coordinates": [[
-                [-74.0675, 4.7045],
-                [-74.0645, 4.7045],
-                [-74.0645, 4.7075],
-                [-74.0675, 4.7075],
-                [-74.0675, 4.7045],
-            ]],
-        },
-    },
-]
+# Cargar el módulo de semilla del servicio por ruta de archivo, sin depender de
+# que services/viajes-crud esté en sys.path (son paquetes distintos).
+_SEED_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "services"
+    / "viajes-crud"
+    / "app"
+    / "db"
+    / "seed.py"
+)
 
-INSERT_SQL = """
-INSERT INTO zonas (id, nombre, tipo, poligono, creado_en, actualizado_en)
-VALUES (%s, %s, %s, %s, NOW(), NOW())
-ON CONFLICT (id) DO UPDATE SET
-    nombre = EXCLUDED.nombre,
-    tipo = EXCLUDED.tipo,
-    poligono = EXCLUDED.poligono,
-    actualizado_en = NOW()
-"""
+
+def _cargar_semilla():
+    spec = importlib.util.spec_from_file_location("viajes_crud_seed", _SEED_PATH)
+    if spec is None or spec.loader is None:  # pragma: no cover - ruta inválida
+        raise RuntimeError(f"No se pudo cargar la semilla desde {_SEED_PATH}")
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
 
 
 def main() -> int:
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url:
-        print("ERROR: DATABASE_URL no está definida.")
+    url = os.getenv("DATABASE_URL")
+    if not url:
+        print("ERROR: DATABASE_URL no está definida.", file=sys.stderr)
         return 1
 
+    semilla = _cargar_semilla()
+    engine = create_engine(url)
     try:
-        conn = psycopg2.connect(database_url)
-    except Exception as exc:  # noqa: BLE001
-        print(f"ERROR conectando a la BD: {exc}")
-        return 1
-
-    try:
-        with conn.cursor() as cur:
-            for zona in ZONAS_SEED:
-                cur.execute(
-                    INSERT_SQL,
-                    (
-                        zona["id"],
-                        zona["nombre"],
-                        zona["tipo"],
-                        json.dumps(zona["poligono"]),
-                    ),
-                )
-            conn.commit()
-        print(f"Semilla cargada: {len(ZONAS_SEED)} zonas.")
-        return 0
-    except Exception as exc:  # noqa: BLE001
-        conn.rollback()
-        print(f"ERROR cargando semilla: {exc}")
-        return 1
+        cantidad = semilla.sembrar(engine)
     finally:
-        conn.close()
+        engine.dispose()
+    print(f"Semilla cargada: {cantidad} zonas.")
+    return 0
 
 
 if __name__ == "__main__":
