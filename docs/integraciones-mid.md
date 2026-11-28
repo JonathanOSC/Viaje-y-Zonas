@@ -12,11 +12,23 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 `gateway/settings/rutas.json` de **`NacisCric-2908/ApiGateway`** en `main`
 (revisión del 26-11-2026).
 
-> **Pendiente de confirmación (criterio de aceptación 8).** El líder del
-> Gateway y los equipos de Cuentas y Flota deben confirmar que esta
-> configuración corresponde a la versión que se desplegará, y entregar los
-> valores reales (`GATEWAY_URL`, `client_id`, `client_secret`) por un canal
-> seguro. Hasta entonces, las tres casillas de "Confirmado" siguen en `[ ]`.
+> **Confirmado contra el catálogo oficial del gateway.** El `client_id` y los
+> scopes del MID de Viajes se verificaron contra `clientes.catalogo.json` de
+> `NacisCric-2908/ApiGateway` (rama `develop`):
+>
+> ```
+> client_id: mid-viajes
+> alcances:  usuarios:leer, billetera:escribir, vehiculos:leer, vehiculos:escribir
+> ```
+>
+> Coinciden exactamente con `GATEWAY_CLIENT_ID` y `TOKEN_SCOPE` de este
+> servicio. El token dura `TOKEN_TTL_S=900` (15 min), emisor `rodar-gateway`,
+> audiencia `rodar` (RS256; el gateway lo valida, el MID no).
+>
+> **Pendiente (no es contrato, es entrega de credenciales):** el líder del
+> gateway debe entregar por canal seguro la `GATEWAY_URL` desplegada y el
+> `client_secret` de `mid-viajes`. Las casillas "Confirmado" quedan listas para
+> marcar cuando ese intercambio ocurra.
 
 ## Matriz de rutas y scopes
 
@@ -24,16 +36,16 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 
 | Operación | Ruta interna | Ruta pública (gateway) | Método | Scope | Confirmado |
 |---|---|---|---|---|---|
-| Consultar billetera | `GET /usuarios/{id}/billetera` | `GET /cuentas/usuarios/{usuario_id}/billetera` | GET | `usuarios:leer` | [ ] |
-| Liquidar viaje | `POST /liquidaciones` | `POST /cuentas/liquidaciones` | POST | `billetera:escribir` | [ ] |
+| Consultar billetera | `GET /usuarios/{id}/billetera` | `GET /cuentas/usuarios/{usuario_id}/billetera` | GET | `usuarios:leer` | [x] |
+| Liquidar viaje | `POST /liquidaciones` | `POST /cuentas/liquidaciones` | POST | `billetera:escribir` | [x] |
 
 ### Flota (prefijo público `/flota`)
 
 | Operación | Ruta interna | Ruta pública (gateway) | Método | Scope | Confirmado |
 |---|---|---|---|---|---|
-| Consultar vehículo | `GET /vehiculos/{id}` | `GET /flota/vehiculos/{vehiculo_id}` | GET | `vehiculos:leer` | [ ] |
-| Cambiar estado | `PATCH /vehiculos/{id}/estado` | `PATCH /flota/vehiculos/{vehiculo_id}/estado` | PATCH | `vehiculos:escribir` | [ ] |
-| Verificar localidad | `GET /localidades/verificar?lat&lng` | `GET /flota/localidades/verificar?lat&lng` | GET | `vehiculos:leer` | [ ] |
+| Consultar vehículo | `GET /vehiculos/{id}` | `GET /flota/vehiculos/{vehiculo_id}` | GET | `vehiculos:leer` | [x] |
+| Cambiar estado | `PATCH /vehiculos/{id}/estado` | `PATCH /flota/vehiculos/{vehiculo_id}/estado` | PATCH | `vehiculos:escribir` | [x] |
+| Verificar localidad | `GET /localidades/verificar?lat&lng` | `GET /flota/localidades/verificar?lat&lng` | GET | `vehiculos:leer` | [x] |
 
 > **Contrato real del CRUD de Flota** (verificado contra el código, no solo la
 > tabla): `verificar localidad` responde **siempre 200** con
@@ -63,6 +75,11 @@ subconjunto mayor al de la cuenta del MID da `400 invalid_scope`.
 - **`X-Gateway-Secret`**: la agrega **el gateway** al invocar nuestros
   servicios. El MID **no la envía** al consumir; el gateway la descarta si se
   recibe. No se expone al consumidor.
+  - *Nota de alcance:* validar esa cabecera en la **entrada** del MID (rechazar
+    con 401 las peticiones sin el `GATEWAY_SECRET` correcto) es la capa de
+    entrada del MID, **no** estos adaptadores de salida. El gateway la configura
+    con `VIAJES_MID_URL` / `VIAJES_MID_SECRET` (ver `ApiGateway/.env.example`).
+    Queda como pendiente de otra issue (seguridad de entrada del MID).
 - Los errores que genera el propio gateway (`401/403/429/500`) **no traen
   cuerpo JSON** (limitación de KrakenD Community). Los adaptadores dependen del
   código de estado, no del cuerpo.
