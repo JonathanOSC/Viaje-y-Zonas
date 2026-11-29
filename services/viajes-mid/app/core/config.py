@@ -1,3 +1,9 @@
+"""Configuración del servicio MID de Viajes (iniciar/finalizar viaje).
+
+Consume APIs de Cuentas y Flota a través del gateway.
+No almacena datos propios de usuarios, billeteras ni vehículos.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,8 +12,10 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 _ENV_FILE = _REPOSITORY_ROOT / ".env"
+
 if not _ENV_FILE.is_file():
     _ENV_FILE = _REPOSITORY_ROOT / ".env.example"
 
@@ -19,9 +27,91 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # --------------------------------------------------------
+    # PERSISTENCIA
+    # --------------------------------------------------------
+
+    # El MID puede leer viajes/zonas si necesita.
+    # Los adaptadores de salida no dependen directamente de la BD.
+    database_url: str = ""
+    database_ssl_mode: str = "prefer"
+    app_env: str = "local"
+    api_mid_port: int = 8101
+
+    # --------------------------------------------------------
+    # REGLAS DE NEGOCIO
+    # --------------------------------------------------------
+
+    saldo_minimo: int = 5000
+    bateria_minima: int = 15
+    tarifa_desbloqueo: int = 1000
+    tarifa_por_minuto: int = 350
+    recargo_zona_pct: int = 20
+    descuento_primer_viaje_pct: int = 50
+
+    # --------------------------------------------------------
+    # API GATEWAY - OAUTH2 CLIENT CREDENTIALS
+    # --------------------------------------------------------
+
+    gateway_url: str = "https://gateway.example.test"
+    gateway_client_id: str = "mid-viajes"
+    gateway_client_secret: str = "replace-me"
+    gateway_token_url: str = "https://gateway.example.test/token"
+
+    # Alcances solicitados al Gateway
+    token_scope: str = (
+        "usuarios:leer billetera:escribir "
+        "vehiculos:leer vehiculos:escribir"
+    )
+
+    # Renovación anticipada del token
+    token_renew_leeway_s: int = 60
+
+    # Alcances por operación
+    scope_billetera_leer: str = "usuarios:leer"
+    scope_liquidar: str = "billetera:escribir"
+    scope_vehiculo_leer: str = "vehiculos:leer"
+    scope_vehiculo_escribir: str = "vehiculos:escribir"
+
+    # --------------------------------------------------------
+    # TRANSPORTE HTTP
+    # --------------------------------------------------------
+
+    http_timeout_s: float = 3.0
+    http_max_reintentos: int = 2
+    http_backoff_s: float = 0.2
+
+    # --------------------------------------------------------
+    # SERVICIOS INTEGRADOS A TRAVÉS DEL GATEWAY
+    # --------------------------------------------------------
+
+    cuentas_url: str = "https://gateway.example.test/cuentas"
+    flota_url: str = "https://gateway.example.test/flota"
+
+    @property
+    def token_scope_normalizado(self) -> str:
+        """Devuelve los alcances separados por espacio (formato OAuth2)."""
+        return " ".join(self.token_scope.replace(",", " ").split())
+
+    # --------------------------------------------------------
+    # POSTGRESQL
+    # --------------------------------------------------------
+
+    @property
+    def connect_args(self) -> dict:
+        args: dict = {}
+        if self.database_ssl_mode:
+            args["sslmode"] = self.database_ssl_mode
+        return args
+
+    # --------------------------------------------------------
+    # NOMINATIM / OPENSTREETMAP
+    # --------------------------------------------------------
+
     nominatim_base_url: str
     nominatim_user_agent: str
     nominatim_reverse_path: str
+
     nominatim_timeout_seconds: float = Field(gt=0, le=30)
     nominatim_max_retries: int = Field(ge=0, le=5)
     nominatim_retry_backoff_seconds: float = Field(ge=0, le=5)
@@ -33,6 +123,7 @@ class Settings(BaseSettings):
     @classmethod
     def validar_url_base(cls, value: str) -> str:
         parsed = urlsplit(value)
+
         if (
             parsed.scheme not in {"http", "https"}
             or not parsed.netloc
@@ -41,13 +132,17 @@ class Settings(BaseSettings):
             or parsed.query
             or parsed.fragment
         ):
-            raise ValueError("NOMINATIM_BASE_URL debe ser una URL HTTP(S) base válida.")
+            raise ValueError(
+                "NOMINATIM_BASE_URL debe ser una URL HTTP(S) base válida."
+            )
+
         return value.rstrip("/")
 
     @field_validator("nominatim_reverse_path")
     @classmethod
     def validar_ruta_reverse(cls, value: str) -> str:
         parsed = urlsplit(value)
+
         if (
             not value.startswith("/")
             or value.startswith("//")
@@ -59,12 +154,14 @@ class Settings(BaseSettings):
             raise ValueError(
                 "NOMINATIM_REVERSE_PATH debe ser una ruta local absoluta sin query."
             )
+
         return value
 
     @field_validator("nominatim_user_agent")
     @classmethod
     def validar_user_agent(cls, value: str) -> str:
         value = value.strip()
+
         if (
             not value
             or "\r" in value
@@ -74,5 +171,8 @@ class Settings(BaseSettings):
             raise ValueError(
                 "NOMINATIM_USER_AGENT debe identificar el proyecto e incluir un contacto."
             )
+
         return value
 
+
+settings = Settings()
