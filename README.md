@@ -30,15 +30,9 @@ Las llamadas entre servicios pasan por el gateway. El gateway agrega `X-Gateway-
 
 ## Documentación del repositorio
 
-<<<<<<< HEAD
-- [Issue #2: incorporar y validar contratos OpenAPI CRUD y MID](https://github.com/JonathanOSC/Viaje-y-Zonas/issues/2) — pendiente de incorporar los dos contratos OpenAPI.
-- [Decisiones técnicas y arquitectura: ADR-001](docs/decisions/ADR-001-stack-y-arquitectura.md).
-- [Variables de entorno](.env.example).
-=======
 - [Issue #2: incorporar y validar contratos OpenAPI CRUD y MID](https://github.com/JonathanOSC/Viaje-y-Zonas/issues/2) — contratos OpenAPI versionados; pendientes la revisión cruzada y los acuerdos del Gateway.
 - [Contrato OpenAPI CRUD](docs/openapi-crud.yaml).
 - [Contrato OpenAPI MID](docs/openapi-mid.yaml).
->>>>>>> origin/docs/2-openapi-contracts
 - [Contribución y Pull Requests](CONTRIBUTING.md).
 - [Configuración de GitHub, tablero y protección de ramas](docs/GITHUB_WORKFLOW.md).
 
@@ -58,3 +52,21 @@ Ver [CONTRIBUTING.md](CONTRIBUTING.md) y [docs/GITHUB_WORKFLOW.md](docs/GITHUB_W
 ## Requisitos del proyecto
 
 Cada grupo debe entregar CRUD, MID (mínimo dos endpoints), contratos OpenAPI, persistencia propia, pruebas, pipeline, consumo de API de tercero y documentación para la integración a través del gateway. La sustentación requiere que cada integrante pueda explicar y modificar lo implementado.
+
+## Ficha técnica: Nominatim (OpenStreetMap)
+
+- **Decisión del grupo:** Nominatim fue aprobado para geocodificación inversa. Este cambio entrega el adaptador aislado; su invocación desde un flujo de negocio del MID queda para el issue/branch que implemente esa orquestación.
+- **Nombre y enlace oficial:** Nominatim, servicio de geocodificación de OpenStreetMap. [API de reverse geocoding](https://nominatim.org/release-docs/latest/api/Reverse/) y [política de uso](https://operations.osmfoundation.org/policies/nominatim/).
+- **Finalidad y regla funcional:** resolver una coordenada GPS a un nombre de lugar y componentes de dirección para apoyar la presentación y trazabilidad del viaje. La respuesta identifica el objeto de OpenStreetMap más cercano; no es una dirección garantizada para el punto exacto ni reemplaza las geocercas de PostGIS/Flota.
+- **Datos que consume el MID:** latitud y longitud WGS84 del punto consultado. El adaptador solicita a Nominatim un nombre legible y componentes de dirección; no envía identificadores de usuario, viajes ni otros datos personales.
+- **Razón de selección y alternativas:** Nominatim resuelve geocodificación inversa con datos abiertos y sin una clave o costo por solicitud en el servidor público, adecuada para el uso moderado de este proyecto. Las APIs comerciales de mapas pueden ofrecer cuotas/SLA y soporte según su plan, pero implican credenciales y costos sujetos a proveedor. Una instancia propia de Nominatim permite mayor control, a cambio de infraestructura y operación. Una API de clima no responde a la necesidad de convertir coordenadas en lugares.
+- **Límites y costo:** el servidor público de Nominatim no ofrece SLA y su política establece un máximo de una solicitud por segundo por aplicación, uso moderado, identificación del cliente y caché. No se debe usar para autocomplete ni geocodificación masiva. El adaptador limita llamadas a una por segundo por instancia, aplica caché acotada y reintentos finitos. El servicio público no cobra por solicitud; capacidad y condiciones pueden cambiar, por lo que debe revisarse su política antes de desplegar.
+- **Autenticación e identificación:** el endpoint público no requiere API key. `NOMINATIM_USER_AGENT` configura un User-Agent identificable con un contacto del proyecto. No se incluyen credenciales en el repositorio.
+- **Configuración:** URL, User-Agent, ruta reverse, timeout, reintentos, espera entre solicitudes y caché se obtienen de variables de entorno o de `.env`; no hay valores configurables del proveedor codificados en la aplicación. Si `.env` no existe, la configuración carga `.env.example` para facilitar pruebas locales; las variables de entorno tienen prioridad.
+- **Atribución:** las respuestas resueltas incluyen `© OpenStreetMap contributors`. Ver [copyright y atribución OSM](https://www.openstreetmap.org/copyright).
+- **Resiliencia y degradación:** timeout explícito, hasta dos reintentos con backoff acotado y caché en memoria con TTL/tamaño configurables. Si el proveedor no responde, falla o limita el tráfico, el adaptador devuelve `status="degraded"` con los campos de dirección vacíos; si no existe resultado, devuelve `status="not_found"`. No expone cuerpo, URL, excepción ni detalles internos del proveedor. El MID debe tratar ambos estados como ausencia de geocodificación y no basar decisiones de viaje o geocerca en esa respuesta.
+- **Uso al desplegar:** conservar una única instancia compartida del adaptador por proceso. Si se ejecutan múltiples procesos o réplicas contra el servidor público, hace falta un limitador compartido entre ellos o cambiar a una instancia/proveedor apropiado; los límites locales de cada proceso por sí solos no coordinan ese tráfico.
+
+La integración se mantiene aislada en `services/viajes-mid/app/integrations/` y aún no añade una ruta pública: el contrato `docs/openapi-mid.yaml` no define un endpoint de geocodificación.
+
+Con las dependencias instaladas, ejecutar `python -m pytest -q` desde `services/viajes-mid`. Las pruebas usan `httpx.MockTransport` y no requieren acceso a internet.
