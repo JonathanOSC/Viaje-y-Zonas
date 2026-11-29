@@ -7,6 +7,8 @@ from sqlalchemy import text
 
 from app.db.seed import PUNTOS_DE_PRUEBA, ZONAS_SEMILLA, sembrar
 
+pytestmark = pytest.mark.db
+
 # Consulta que usará GET /zonas/verificar. ST_MakePoint recibe (longitud, latitud).
 _ZONAS_QUE_CUBREN = text(
     """

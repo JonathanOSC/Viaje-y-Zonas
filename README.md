@@ -71,10 +71,22 @@ python scripts/apply_migrations.py
 python scripts/seed.py
 
 # Inicia la API CRUD
-uvicorn services.viajes_crud.app.main:app --reload --port 8100
+uvicorn app.main:app --app-dir services/viajes-crud --reload --port 8100
 ```
 
 La API queda en `http://localhost:8100` y `/health` responde `200`.
+
+Las pruebas del servicio CRUD se ejecutan desde `services/viajes-crud`:
+
+```bash
+cd services/viajes-crud
+pytest
+```
+
+Las pruebas HTTP y de validación funcionan sin PostgreSQL. Las pruebas de
+persistencia y geocercas requieren `TEST_DATABASE_URL` apuntando a una base
+dedicada con PostGIS; consultan el esquema de `alembic/` en la raíz y lo
+reinicializan antes de ejecutarse.
 
 ## Repositorios relacionados (clúster Rodar)
 

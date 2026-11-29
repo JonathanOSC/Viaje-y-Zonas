@@ -3,8 +3,8 @@
 ## Resumen
 
 Este documento documenta los **puntos de prueba** para la consulta punto-en-polígono
-(`GET /zonas/verificar`) y su **resultado esperado**. Estas pruebas están implementadas en
-`tests/test_puntos.py`.
+(`GET /zonas/verificar`) y su **resultado esperado**. El endpoint real con PostGIS y estas
+zonas semilla se prueba en `services/viajes-crud/tests/test_zonas_postgis.py`.
 
 Los puntos están dentro o fuera de las 4 zonas semilla acordadas con Flota (ver
 `docs/zonas-semilla.md`).
@@ -28,11 +28,12 @@ Los puntos están dentro o fuera de las 4 zonas semilla acordadas con Flota (ver
 ## Cómo ejecutar
 
 ```bash
-# Asegurar que la BD tenga las zonas semilla
-python scripts/seed.py
+# Desde la raíz: crea la base dedicada de pruebas y configura TEST_DATABASE_URL.
+# Luego, desde services/viajes-crud:
+cd services/viajes-crud
 
 # Ejecutar pruebas
-pytest tests/test_puntos.py -v
+pytest tests/test_zonas_postgis.py -v
 ```
 
 Cada prueba verifica que `resultado.permitida` coincida con lo esperado y que las zonas

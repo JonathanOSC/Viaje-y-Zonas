@@ -18,6 +18,7 @@ Copie `.env.example` a `.env` y complete los valores reales antes de ejecutar.
 | `APP_ENV` | Entorno de ejecución (`local`, `managed`, `production`) | `local` | No |
 | `API_CRUD_PORT` | Puerto de la API CRUD | `8100` | No |
 | `API_MID_PORT` | Puerto de la API MID | `8101` | No |
+| `GATEWAY_SECRET` | Secreto interno compartido por Gateway y servicios | (secreto de despliegue) | Sí |
 
 Las demás variables son reglas de negocio y configuración del gateway (ver `.env.example`).
 
@@ -83,4 +84,6 @@ y `seed.py` desde una BD vacía.
 
 - Las credenciales de la base de datos viajan solo por variables de entorno/secretos.
 - La API rechaza peticiones sin la cabecera `X-Gateway-Secret` agregada por el gateway.
+- Reemplace `GATEWAY_SECRET=replace-me` por el mismo secreto configurado en el Gateway.
+  La API no acepta el valor de ejemplo ni revela el secreto a clientes externos.
 - Este servicio no almacena usuarios, billeteras ni vehículos (pertenecen a Cuentas y Flota).
