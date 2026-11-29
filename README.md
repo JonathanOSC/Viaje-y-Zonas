@@ -1,133 +1,165 @@
-# Grupo Viajes y zonas — Persistencia propia (PostgreSQL + PostGIS)
+# Viajes y zonas — Clúster Rodar
 
-Servicio **CRUD de Viajes y zonas** del clúster **Rodar**. Administra las tablas propias `viajes` y `zonas` sobre
-**PostgreSQL administrado** con la extensión **PostGIS** para consultas punto-en-polígono (geocercas).
+Microservicios responsables de la administración de viajes y geocercas, y de la coordinación del inicio y finalización de viajes dentro de la plataforma de micromovilidad Rodar.
 
-## Qué entrega este grupo (issue #3)
+El grupo administra sus propias tablas `viajes` y `zonas` sobre PostgreSQL con la extensión PostGIS para realizar consultas geográficas punto-en-polígono.
+
+## Alcance del grupo
+
+El grupo entrega dos APIs:
+
+- **CRUD de Viajes y Zonas:** administra la persistencia propia en PostgreSQL, las consultas paginadas, las validaciones geográficas y la administración de zonas.
+- **MID de Viajes:** coordina el ciclo de vida de los viajes y consume los servicios de Cuentas y Flota a través del API Gateway.
+
+El contrato OpenAPI acordado es la fuente de verdad para rutas, modelos, scopes, respuestas y errores. No se debe acceder directamente a la base de datos de otro grupo.
+
+## Componentes entregados
 
 | Componente | Descripción |
 |---|---|
-| API CRUD (`services/viajes-crud/`) | `viajes` y `zonas`: crear, leer, actualizar, borrar, filtros y paginación |
-| API MID (`services/viajes-mid/`) | Iniciar y finalizar viaje (consume Cuentas y Flota a través del gateway) |
-| Persistencia | PostgreSQL administrado, credenciales por variables de entorno |
-| Migraciones | Alembic versionadas, aplicables desde una BD vacía |
-| Semilla | Datos semilla deterministas (4 zonas acordadas con Flota) |
-| Índices | Por `usuario_id`, `estado`, fechas y geometrías (GIST) |
-| PostGIS | `ST_Contains` / `ST_Within` para `GET /zonas/verificar` |
+| API CRUD (`services/viajes-crud/`) | Administración de viajes y zonas, consultas, filtros y paginación. |
+| API MID (`services/viajes-mid/`) | Orquestación del inicio y finalización de viajes. |
+| Persistencia | PostgreSQL con PostGIS y credenciales configuradas mediante variables de entorno. |
+| Migraciones | Alembic versionado y aplicable desde una base de datos vacía. |
+| Semilla | Datos deterministas con cuatro zonas acordadas con Flota. |
+| Índices | Índices por `usuario_id`, `estado`, fechas y geometrías mediante GIST. |
+| Consultas geográficas | Uso de `ST_Contains` y `ST_Within` para verificar zonas mediante `GET /zonas/verificar`. |
 
-## Estructura
+## Flujo principal
 
+1. **Iniciar viaje:** validar el usuario y su saldo en Cuentas, consultar y reservar el vehículo en Flota y persistir el viaje.
+2. **Finalizar viaje:** verificar la localidad con Flota, verificar las geocercas propias, persistir el cierre, liberar el vehículo y solicitar la liquidación a Cuentas.
+3. **Manejo de errores:** gestionar los errores parciales sin afirmar que una liberación de vehículo o liquidación se completó cuando el servicio dependiente no la confirmó.
+
+## Integraciones
+
+| Consumidor / proveedor | Operación |
+|---|---|
+| MID Flota → Viajes y Zonas | `GET /zonas/verificar?lat&lng` |
+| MID Cuentas → Viajes y Zonas | `GET /viajes/{id}`, `GET /zonas/{id}` |
+| MID Viajes → Cuentas | `GET /usuarios/{id}/billetera`, `POST /liquidaciones` |
+| MID Viajes → Flota | `GET /vehiculos/{id}`, `PATCH /vehiculos/{id}/estado`, `GET /localidades/verificar` |
+
+Las llamadas entre servicios pasan por el API Gateway, de acuerdo con las rutas y permisos definidos para cada integración. El Gateway agrega el encabezado `X-Gateway-Secret` a las solicitudes dirigidas a los servicios; este secreto no se expone a los consumidores.
+
+Para la verificación de zonas, la ruta pública configurada en el Gateway es:
+
+```http
+GET /viajes/zonas/verificar?lat={lat}&lng={lng}
 ```
+
+Esta ruta se redirige internamente al endpoint del CRUD:
+
+```http
+GET /zonas/verificar?lat={lat}&lng={lng}
+```
+
+## Estructura del repositorio
+
+```text
 .
-├── docker-compose.yml              # PostGIS local para desarrollo
-├── .env.example                    # Variables de entorno (sin secretos)
-├── requirements.txt
-├── Dockerfile
+├── docker-compose.yml              # PostgreSQL + PostGIS local
+├── .env.example                    # Variables de entorno sin secretos
+├── requirements.txt                # Dependencias Python
+├── Dockerfile                      # Imagen de los servicios
 ├── alembic.ini                     # Configuración de Alembic
-├── alembic/                        # Migraciones versionadas (Alembic)
+├── alembic/                        # Migraciones versionadas
 ├── services/
-│   ├── viajes-crud/                # API CRUD de Viajes y zonas (FastAPI + SQLAlchemy)
+│   ├── viajes-crud/                # API CRUD de Viajes y Zonas
 │   │   └── app/
-│   │       ├── api/routers/        # Endpoints: zonas, viajes, health
+│   │       ├── api/routers/        # Endpoints: zonas, viajes y health
 │   │       ├── core/               # Configuración
-│   │       ├── models/             # Modelos SQLAlchemy (zona, viaje)
-│   │       ├── schemas/            # Esquemas Pydantic de petición/respuesta
-│   │       ├── repositories/       # Acceso a datos (CRUD SQL)
+│   │       ├── models/             # Modelos SQLAlchemy
+│   │       ├── schemas/            # Esquemas Pydantic
+│   │       ├── repositories/       # Acceso a datos
 │   │       ├── services/           # Lógica de aplicación
-│   │       └── db/                 # Sesión y base de SQLAlchemy
-│   └── viajes-mid/                 # API MID de Viajes (iniciar/finalizar viaje)
+│   │       └── db/                 # Sesión y configuración SQLAlchemy
+│   └── viajes-mid/                 # API MID de Viajes
 │       └── app/
-│           ├── api/routers/        # Endpoints: iniciar, finalizar
+│           ├── api/routers/        # Endpoints: iniciar y finalizar
 │           ├── core/               # Configuración
 │           ├── schemas/            # Esquemas Pydantic
-│           ├── services/           # Lógica de negocio (reglas de viaje)
+│           ├── services/           # Lógica de negocio
 │           ├── clients/            # Clientes HTTP a Cuentas y Flota
-│           └── integrations/       # Integraciones mediante gateway
+│           └── integrations/       # Integraciones mediante Gateway
 ├── scripts/
-│   ├── apply_migrations.py         # Aplica migraciones Alembic sobre una BD vacía
-│   └── seed.py                     # Carga datos semilla deterministas
+│   ├── apply_migrations.py         # Aplica migraciones Alembic
+│   └── seed.py                     # Carga datos semilla
 ├── tests/
 │   ├── conftest.py
-│   └── test_puntos.py              # Puntos de prueba con resultado esperado
+│   └── test_puntos.py              # Puntos de prueba geográficos
 └── docs/
-    ├── conexion.md                 # Conexión local y administrada (sin secretos)
+    ├── conexion.md                 # Conexión local y administrada
     ├── zonas-semilla.md            # Zonas semilla acordadas con Flota
-    ├── puntos-prueba.md            # Puntos de prueba y resultado esperado
-    ├── evaluacion-postgis.md       # Evaluación de PostGIS vs alternativa
-    └── openapi.json                # Contrato OpenAPI aprobado
+    ├── puntos-prueba.md            # Puntos de prueba y resultados esperados
+    ├── evaluacion-postgis.md       # Evaluación de PostGIS
+    ├── openapi-crud.yaml           # Contrato OpenAPI de la API CRUD
+    └── openapi-mid.yaml            # Contrato OpenAPI de la API MID
 ```
 
-## Ejecutar en local
+## Ejecución en local
+
+### 1. Configurar variables de entorno
+
+Copiar el archivo de ejemplo y completar los valores correspondientes:
 
 ```bash
-# Copie el ejemplo y complete valores (nunca suba secretos)
 cp .env.example .env
+```
 
-# Levanta PostgreSQL + PostGIS local
+No se deben subir archivos `.env` ni credenciales reales al repositorio.
+
+### 2. Levantar PostgreSQL con PostGIS
+
+```bash
 docker compose up -d
+```
 
-# Aplica migraciones y carga semilla desde una BD vacía
+### 3. Aplicar migraciones y cargar datos semilla
+
+```bash
 python scripts/apply_migrations.py
 python scripts/seed.py
+```
 
-# Inicia la API CRUD
+### 4. Iniciar la API CRUD
+
+```bash
 uvicorn app.main:app --app-dir services/viajes-crud --reload --port 8100
 ```
 
-La API queda en `http://localhost:8100` y `/health` responde `200`.
+La API queda disponible en:
 
-Las pruebas del servicio CRUD se ejecutan desde `services/viajes-crud`:
+```text
+http://localhost:8100
+```
+
+El endpoint `/health` permite verificar el estado del servicio y debe responder con HTTP `200`.
+
+## Ejecución de pruebas
+
+Las pruebas del servicio CRUD se ejecutan desde el directorio `services/viajes-crud`:
 
 ```bash
 cd services/viajes-crud
 pytest
 ```
 
-Las pruebas HTTP y de validación funcionan sin PostgreSQL. Las pruebas de
-persistencia y geocercas requieren `TEST_DATABASE_URL` apuntando a una base
-dedicada con PostGIS; consultan el esquema de `alembic/` en la raíz y lo
-reinicializan antes de ejecutarse.
+Las pruebas HTTP y de validación funcionan sin PostgreSQL. Las pruebas de persistencia y geocercas requieren que `TEST_DATABASE_URL` apunte a una base de datos dedicada con PostGIS.
 
-## Repositorios relacionados (clúster Rodar)
+Estas pruebas consultan el esquema de `alembic/` ubicado en la raíz del repositorio y lo reinicializan antes de ejecutarse.
 
-- **Gateway:** `gateway/` (KrakenD + tokens) — enruta `/viajes` a este servicio.
-- **Flota:** CRUD de vehículos (no relacional) y MID de recomendación.
-- **Cuentas:** CRUD de usuarios/billetera y MID de liquidación.
+## Repositorios relacionados — Clúster Rodar
 
-Este servicio **no almacena** usuarios, billeteras ni vehículos; esos datos pertenecen a Cuentas y Flota y se consumen por sus APIs a través del gateway.
-# Viajes y zonas — Clúster Rodar
+- **Gateway:** `gateway/` (KrakenD + tokens). Enruta las solicitudes hacia los servicios del grupo.
+- **Flota:** administra el CRUD de vehículos y el MID de recomendación.
+- **Cuentas:** administra el CRUD de usuarios y billeteras, y el MID de liquidación.
 
-Microservicios responsables de la administración de viajes y geocercas, y de la coordinación del inicio y finalización de viajes dentro de la plataforma de micromovilidad Rodar.
-
-## Alcance del grupo
-
-El grupo entrega dos APIs:
-
-- **CRUD de Viajes y Zonas:** persistencia propia en PostgreSQL, consultas paginadas, validaciones geográficas y administración de zonas.
-- **MID de Viajes:** orquesta el ciclo de vida del viaje y consume Cuentas y Flota a través del API Gateway.
-
-El contrato OpenAPI acordado es la fuente de verdad para rutas, modelos, scopes, respuestas y errores. No se debe acceder directamente a la base de datos de otro grupo.
-
-## Flujo principal
-
-1. Iniciar viaje: validar usuario y saldo en Cuentas, consultar y reservar el vehículo en Flota, y persistir el viaje.
-2. Finalizar viaje: verificar localidad con Flota, verificar geocercas propias, persistir el cierre, liberar el vehículo y solicitar la liquidación a Cuentas.
-3. Manejar errores parciales sin afirmar que una liberación o liquidación se completó cuando el servicio dependiente no la confirmó.
-
-## Integraciones
-
-| Consumidor / proveedor | Operación |
-| --- | --- |
-| MID Flota → Viajes y zonas | `GET /zonas/verificar?lat&lng` |
-| MID Cuentas → Viajes y zonas | `GET /viajes/{id}`, `GET /zonas/{id}` |
-| MID Viajes → Cuentas | `GET /usuarios/{id}/billetera`, `POST /liquidaciones` |
-| MID Viajes → Flota | `GET /vehiculos/{id}`, `PATCH /vehiculos/{id}/estado`, `GET /localidades/verificar` |
-
-Las llamadas entre servicios pasan por el gateway. El gateway agrega `X-Gateway-Secret`; no se expone a consumidores.
+Este grupo no almacena usuarios, billeteras ni vehículos. Estos datos pertenecen a Cuentas y Flota, y se consultan mediante sus APIs a través del Gateway.
 
 ## Documentación del repositorio
 
-- [Issue #2: incorporar y validar contratos OpenAPI CRUD y MID](https://github.com/JonathanOSC/Viaje-y-Zonas/issues/2) — contratos OpenAPI versionados; pendientes la revisión cruzada y los acuerdos del Gateway.
+- [Issue #2: incorporar y validar contratos OpenAPI CRUD y MID](https://github.com/JonathanOSC/Viaje-y-Zonas/issues/2) — seguimiento de contratos y acuerdos de integración.
 - [Contrato OpenAPI CRUD](docs/openapi-crud.yaml).
 - [Contrato OpenAPI MID](docs/openapi-mid.yaml).
 - [Contribución y Pull Requests](CONTRIBUTING.md).
@@ -135,17 +167,39 @@ Las llamadas entre servicios pasan por el gateway. El gateway agrega `X-Gateway-
 
 ## Estado del desarrollo
 
-El repositorio se encuentra en fase inicial. La documentación entregada ya fija el saldo mínimo de **5.000 COP**, la batería mínima de **15 %**, la reserva atómica de Flota, la tarifa base y los recargos/promociones descritos por el clúster. Antes de implementar deben acordarse el redondeo exacto de minutos, el cuerpo definitivo de liquidación, la exposición interna de `POST /viajes`, los scopes y credenciales del Gateway, la administración de zonas y el API de tercero que consumirá el MID. Las decisiones pendientes se registran en el ADR y deben resolverse por Issue.
+El repositorio se encuentra en fase de desarrollo. La documentación establece como referencias iniciales:
+
+- Saldo mínimo: **5.000 COP**.
+- Batería mínima del vehículo: **15 %**.
+- Reserva atómica del vehículo en Flota.
+- Tarifa base, recargos y promociones descritos por el clúster.
+
+Antes de implementar las reglas definitivas deben acordarse el redondeo exacto de minutos, el cuerpo definitivo de liquidación, la exposición interna de `POST /viajes`, los scopes y credenciales del Gateway, la administración de zonas y el API de tercero que consumirá el MID.
+
+Las decisiones pendientes se registran en el ADR correspondiente y deben resolverse mediante los Issues del repositorio.
 
 ## Flujo de trabajo
 
-- `main`: estable.
-- `develop`: integración.
-- ramas `feature/*`, `fix/*`, `test/*`, `docs/*` y `chore/*`: trabajo por Issue.
-- Todo cambio entra mediante Pull Request revisado y CI aprobado.
+El desarrollo se organiza mediante las siguientes ramas:
 
-Ver [CONTRIBUTING.md](CONTRIBUTING.md) y [docs/GITHUB_WORKFLOW.md](docs/GITHUB_WORKFLOW.md).
+- `main`: rama estable.
+- `develop`: rama de integración.
+- `feature/*`, `fix/*`, `test/*`, `docs/*` y `chore/*`: ramas de trabajo asociadas a Issues.
+
+Todo cambio debe integrarse mediante un Pull Request revisado y con las comprobaciones de CI aprobadas.
+
+Consultar [CONTRIBUTING.md](CONTRIBUTING.md) y [docs/GITHUB_WORKFLOW.md](docs/GITHUB_WORKFLOW.md) para conocer las reglas de colaboración.
 
 ## Requisitos del proyecto
 
-Cada grupo debe entregar CRUD, MID (mínimo dos endpoints), contratos OpenAPI, persistencia propia, pruebas, pipeline, consumo de API de tercero y documentación para la integración a través del gateway. La sustentación requiere que cada integrante pueda explicar y modificar lo implementado.
+Cada grupo debe entregar:
+
+- API CRUD con persistencia propia.
+- API MID con al menos dos endpoints.
+- Contratos OpenAPI.
+- Pruebas automatizadas.
+- Pipeline de CI/CD.
+- Consumo de una API de terceros.
+- Documentación para la integración mediante el API Gateway.
+
+La sustentación requiere que cada integrante pueda explicar y modificar los componentes implementados.

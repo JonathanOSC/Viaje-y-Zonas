@@ -1,4 +1,10 @@
-"""Fixtures de pruebas del CRUD. Las pruebas PostGIS usan una base dedicada."""
+"""Fixtures de las pruebas de base de datos.
+
+Necesitan PostgreSQL con PostGIS y una base DEDICADA a pruebas, indicada en TEST_DATABASE_URL
+(por ejemplo postgresql+psycopg://usuario:clave@localhost:5432/viajes_zonas_test). El usuario
+debe poder ejecutar CREATE EXTENSION postgis. La base se limpia y se recrea su esquema en cada
+ejecución. Sin esa variable, las pruebas de base de datos se omiten.
+"""
 
 import os
 from pathlib import Path
@@ -24,8 +30,10 @@ _LIMPIEZA_TOTAL = [
 def configuracion_alembic() -> Config:
     config = Config(str(RAIZ / "alembic.ini"))
     config.set_main_option("script_location", str(RAIZ / "alembic"))
+
     if URL_PRUEBAS:
         config.set_main_option("sqlalchemy.url", URL_PRUEBAS)
+
     return config
 
 
@@ -39,16 +47,21 @@ def vaciar_base(engine) -> None:
 @pytest.fixture(scope="session")
 def engine():
     if not URL_PRUEBAS:
-        pytest.skip("Define TEST_DATABASE_URL con una base dedicada a pruebas (con PostGIS).")
+        pytest.skip(
+            "Define TEST_DATABASE_URL con una base dedicada a pruebas (con PostGIS)."
+        )
+
     eng = create_engine(URL_PRUEBAS)
     database_url_anterior = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = URL_PRUEBAS
+
     try:
         vaciar_base(eng)
         command.upgrade(configuracion_alembic(), "head")
         yield eng
     finally:
         eng.dispose()
+
         if database_url_anterior is None:
             os.environ.pop("DATABASE_URL", None)
         else:
@@ -59,6 +72,10 @@ def engine():
 def datos_limpios(request):
     if "db" not in request.node.keywords:
         return
+
     engine = request.getfixturevalue("engine")
+
     with engine.begin() as conexion:
-        conexion.execute(text("TRUNCATE viajes, zonas RESTART IDENTITY CASCADE"))
+        conexion.execute(
+            text("TRUNCATE viajes, zonas RESTART IDENTITY CASCADE")
+        )

@@ -19,6 +19,5 @@ COPY alembic.ini ./alembic.ini
 COPY scripts ./scripts
 COPY docs ./docs
 
-# Las migraciones y la semilla se aplican al arrancar (ver services/viajes-crud/app/main.py),
-# por lo que el contenedor es reproducible desde una BD vacía.
+# Las migraciones y la semilla se aplican al arrancar.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8100"]
