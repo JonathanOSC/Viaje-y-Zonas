@@ -16,7 +16,7 @@ if str(_APP_DIR) not in sys.path:
 
 from fastapi import FastAPI
 
-from api.routers import viajes_router
+from api.routers import health_router, viajes_router
 
 app = FastAPI(
     title="Viajes y zonas — MID",
@@ -24,4 +24,5 @@ app = FastAPI(
     version="1.0.0",
 )
 
+app.include_router(health_router)
 app.include_router(viajes_router)

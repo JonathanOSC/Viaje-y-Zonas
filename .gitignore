@@ -16,12 +16,6 @@ env/
 *.swo
 *~
 
-# Docker
-.dockerignore
-
-# Alembic
-alembic/versions/*.py  # no ignore las migraciones, solo ejemplo
-
 # OS
 .DS_Store
 Thumbs.db
