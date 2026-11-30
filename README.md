@@ -1,3 +1,4 @@
+
 # Viajes y zonas — Clúster Rodar
 
 Microservicios responsables de la administración de viajes y geocercas, y de la coordinación del inicio y finalización de viajes dentro de la plataforma de micromovilidad Rodar.
@@ -119,8 +120,7 @@ docker compose up --build
 Esto construye y arranca, en orden, con healthchecks que garantizan la secuencia:
 
 1. **db** — PostgreSQL + PostGIS (volumen persistente `viajes_zonas_data`).
-2. **migrate** — espera a la BD, aplica las migraciones Alembic y carga la semilla
-   de zonas. Es un contenedor de un solo uso: se ejecuta y termina.
+2. **migrate** — espera a la BD, aplica las migraciones Alembic y carga la semilla de zonas. Es un contenedor de un solo uso: se ejecuta y termina.
 3. **crud** — API CRUD de Viajes y zonas, en `http://localhost:8100`.
 4. **mid** — API MID de Viajes, en `http://localhost:8101`.
 
@@ -128,14 +128,11 @@ Verificar que están arriba:
 
 ```bash
 docker compose ps
-curl http://localhost:8100/health    # CRUD -> {"status":"UP",...}
-curl http://localhost:8101/health    # MID  -> {"status":"UP",...}
+curl http://localhost:8100/health
+curl http://localhost:8101/health
 ```
 
-El endpoint `/health` (liveness) responde `200` sin tocar dependencias. Ambos
-servicios exponen además `/ready` (readiness): el del CRUD verifica la conexión
-a PostgreSQL; el del MID confirma que la configuración de dependencias está
-cargada.
+El endpoint `/health` (liveness) responde `200` sin tocar dependencias. Ambos servicios exponen además `/ready` (readiness): el del CRUD verifica la conexión a PostgreSQL; el del MID confirma que la configuración de dependencias está cargada.
 
 Parar o reiniciar:
 
@@ -148,12 +145,7 @@ Reiniciar los servicios **no** borra la base de datos: el volumen la conserva.
 
 #### Variables de entorno
 
-Todas las URLs de dependencias (gateway, Cuentas, Flota) y los secretos se
-inyectan por entorno; no hay nada escrito en duro. El compose trae valores de
-desarrollo por defecto, así que levanta sin `.env`. Para apuntar a servicios
-reales, copie `.env.example` a `.env` y complete los valores. **`.env` está
-ignorado por Git**; solo se versiona `.env.example`. Ningún valor por defecto
-sirve en producción.
+Todas las URLs de dependencias (gateway, Cuentas, Flota) y los secretos se inyectan por entorno; no hay nada escrito en duro. El compose trae valores de desarrollo por defecto, así que levanta sin `.env`. Para apuntar a servicios reales, copie `.env.example` a `.env` y complete los valores. **`.env` está ignorado por Git**; solo se versiona `.env.example`. Ningún valor por defecto sirve en producción.
 
 ### Alternativa: ejecución manual (sin Docker)
 
@@ -194,6 +186,60 @@ Este grupo no almacena usuarios, billeteras ni vehículos. Estos datos pertenece
 - [Contrato OpenAPI MID](docs/openapi-mid.yaml).
 - [Contribución y Pull Requests](CONTRIBUTING.md).
 - [Configuración de GitHub, tablero y protección de ramas](docs/GITHUB_WORKFLOW.md).
+
+## Probar localmente la API CRUD de viajes
+
+En PowerShell, desde la raíz del repositorio:
+
+```powershell
+python -m pip install -r services\viajes-crud\requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+
+# Si ya existe .env, no se sobrescribe. Añade esta variable solo si falta:
+if (-not (Select-String -Path .env -Pattern '^GATEWAY_SECRET=' -Quiet)) {
+    Add-Content .env 'GATEWAY_SECRET=replace-with-a-local-development-secret'
+}
+
+docker compose up -d db
+Push-Location services\viajes-crud
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload --port 8100
+```
+
+La API CRUD queda en `http://localhost:8100`. `/health` y `/ready` son públicos. Mantén esta terminal abierta mientras haces las pruebas. Para detener Uvicorn, presiona `Ctrl+C`.
+
+### Autenticación local y Postman
+
+En local, usa el valor de `GATEWAY_SECRET` que aparece en tu archivo `.env`. Si lo copiaste de `.env.example`, el valor es:
+
+```text
+replace-with-a-local-development-secret
+```
+
+Ese es únicamente un valor de desarrollo local; puedes cambiarlo por otro secreto local, pero el header enviado debe coincidir exactamente con el valor de `GATEWAY_SECRET` en `.env`. No uses ni publiques credenciales del Gateway o secretos de producción.
+
+En Postman, para las rutas `/viajes`, agrega este header:
+
+| Key | Value |
+|---|---|
+| `X-Gateway-Secret` | El valor local configurado en `GATEWAY_SECRET` |
+
+`/health` y `/ready` no requieren el header. Swagger UI está disponible en `http://localhost:8100/docs`. En producción, el Gateway agrega `X-Gateway-Secret` al llamar al servicio y valida los scopes OAuth2; las pruebas locales directas al CRUD validan solo el secreto compartido.
+
+En otra terminal, desde la raíz, ejecuta las pruebas contra una base PostGIS **dedicada**, que el fixture limpia al iniciar:
+
+```powershell
+$testDb = (docker compose exec -T db psql -U viajes_zonas -tAc "SELECT 1 FROM pg_database WHERE datname = 'viajes_zonas_test'" | Out-String).Trim()
+if ($testDb -ne "1") {
+    docker compose exec -T db createdb -U viajes_zonas viajes_zonas_test
+}
+$env:TEST_DATABASE_URL = "postgresql+psycopg2://viajes_zonas:viajes_zonas_dev@localhost:5433/viajes_zonas_test"
+Push-Location services\viajes-crud
+python -m pytest
+Pop-Location
+```
+
+Si `viajes_zonas_test` ya existe, no vuelvas a crearla; verifica que sea una base local dedicada a pruebas antes de ejecutar pytest.
 
 ## Estado del desarrollo
 

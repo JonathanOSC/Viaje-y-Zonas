@@ -1,3 +1,4 @@
+"""Schemas de request y response del CRUD."""
 from app.schemas.error import Error
 from app.schemas.zona import (
     GeoJsonPolygon,

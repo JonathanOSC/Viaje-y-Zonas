@@ -6,10 +6,14 @@ La URL se toma de la variable de entorno DATABASE_URL.
 """
 
 import os
+from pathlib import Path
 from logging.config import fileConfig
 
 from alembic import context
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, pool
+
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 config = context.config
 

@@ -74,6 +74,12 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: El vehículo ya tiene un viaje iniciado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /viajes/{id}:
     parameters:
       - name: id

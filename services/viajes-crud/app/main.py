@@ -1,26 +1,34 @@
+"""Aplicación FastAPI CRUD de Viajes y zonas."""
+
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.routers import health_router, zonas_router
+from app.api.routers.viajes import router as viajes_router
 from app.core.errors import ApiError
 from app.schemas.error import Error
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI(
-    title="Viajes y zonas — CRUD",
-    description="Administración de zonas geográficas y verificación PostGIS.",
+    title="Viajes y Zonas — API CRUD",
+    description="Persistencia propia de viajes en PostgreSQL y PostGIS.",
     version="1.1.0",
 )
 
-app.include_router(zonas_router)
+
 app.include_router(health_router)
+app.include_router(zonas_router)
+app.include_router(viajes_router)
 
 
 def generar_openapi() -> dict[str, Any]:
@@ -33,11 +41,14 @@ def generar_openapi() -> dict[str, Any]:
         description=app.description,
         routes=app.routes,
     )
+
     for path_item in schema["paths"].values():
         for operation in path_item.values():
             if not isinstance(operation, dict):
                 continue
+
             responses = operation.get("responses", {})
+
             if "422" in responses:
                 responses.pop("422")
                 responses.setdefault(
@@ -46,14 +57,18 @@ def generar_openapi() -> dict[str, Any]:
                         "description": "Solicitud inválida",
                         "content": {
                             "application/json": {
-                                "schema": {"$ref": "#/components/schemas/Error"}
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
                             }
                         },
                     },
                 )
+
     schema["components"]["schemas"]["Error"] = Error.model_json_schema(
         ref_template="#/components/schemas/{model}"
     )
+
     app.openapi_schema = schema
     return app.openapi_schema
 
@@ -62,43 +77,71 @@ app.openapi = generar_openapi
 
 
 @app.exception_handler(ApiError)
-async def manejar_error_api(_request: Request, exc: ApiError) -> JSONResponse:
+async def manejar_error_api(
+    _request: Request,
+    error: ApiError,
+) -> JSONResponse:
     return JSONResponse(
-        status_code=exc.status_code,
+        status_code=error.status_code,
         content={
-            "codigo": exc.codigo,
-            "mensaje": exc.mensaje,
-            "detalle": exc.detalle,
+            "codigo": error.codigo,
+            "mensaje": error.mensaje,
+            "detalle": error.detalle,
         },
     )
 
 
 @app.exception_handler(RequestValidationError)
-async def manejar_validacion(
-    _request: Request,
-    exc: RequestValidationError,
+async def manejar_error_validacion(
+    request: Request,
+    error: RequestValidationError,
 ) -> JSONResponse:
-    errores = [
-        {
-            "campo": ".".join(str(parte) for parte in error["loc"]),
-            "mensaje": error["msg"],
+    campos_no_permitidos = []
+
+    if request.method == "PATCH" and isinstance(error.body, dict):
+        campos_no_permitidos = sorted(
+            set(error.body) - {"observacion"}
+        )
+
+    if campos_no_permitidos:
+        codigo = "campo_no_modificable"
+        mensaje = (
+            "El campo enviado no puede modificarse mediante el CRUD de viajes."
+        )
+        detalle: dict[str, Any] = {
+            "campos": campos_no_permitidos
         }
-        for error in exc.errors()
-    ]
+    else:
+        codigo = (
+            "datos_invalidos"
+            if request.method == "POST" and request.url.path == "/viajes"
+            else "parametros_invalidos"
+        )
+        mensaje = "Los datos enviados no cumplen las reglas de validación."
+        detalle = {}
+
+        for item in error.errors():
+            ubicacion = ".".join(
+                str(segmento)
+                for segmento in item["loc"]
+                if segmento not in {"body", "query", "path", "header"}
+            )
+            detalle[ubicacion or "solicitud"] = item["msg"]
+
     return JSONResponse(
         status_code=400,
         content={
-            "codigo": "solicitud_invalida",
-            "mensaje": "La solicitud contiene datos inválidos.",
-            "detalle": {"errores": errores},
+            "codigo": codigo,
+            "mensaje": mensaje,
+            "detalle": detalle,
         },
     )
 
 
 @app.exception_handler(StarletteHTTPException)
-async def manejar_http_error(
+async def manejar_error_http(
     _request: Request,
-    exc: StarletteHTTPException,
+    error: StarletteHTTPException,
 ) -> JSONResponse:
     codigos = {
         401: "no_autorizado",
@@ -106,37 +149,75 @@ async def manejar_http_error(
         404: "recurso_no_encontrado",
         405: "metodo_no_permitido",
     }
+
     mensajes = {
-        401: "Autenticación requerida.",
+        401: "La solicitud no está autenticada.",
         403: "No tiene permiso para esta operación.",
-        404: "No se encontró el recurso solicitado.",
-        405: "Método HTTP no permitido.",
+        404: "La ruta solicitada no existe.",
+        405: "El método HTTP no está disponible para esta ruta.",
     }
-    mensaje = exc.detail if isinstance(exc.detail, str) else mensajes.get(
-        exc.status_code, "La solicitud no pudo completarse."
+
+    codigo = codigos.get(error.status_code, "error_http")
+    mensaje = (
+        error.detail
+        if isinstance(error.detail, str)
+        else mensajes.get(
+            error.status_code,
+            "No fue posible procesar la solicitud.",
+        )
     )
+
     detalle: dict[str, Any] = {}
-    if isinstance(exc.detail, dict):
-        detalle = exc.detail
-        mensaje = str(exc.detail.get("mensaje", mensajes.get(exc.status_code, mensaje)))
+
+    if isinstance(error.detail, dict):
+        detalle = error.detail
+        mensaje = str(
+            error.detail.get(
+                "mensaje",
+                mensajes.get(error.status_code, mensaje),
+            )
+        )
+
     return JSONResponse(
-        status_code=exc.status_code,
+        status_code=error.status_code,
         content={
-            "codigo": codigos.get(exc.status_code, "error_http"),
+            "codigo": codigo,
             "mensaje": mensaje,
             "detalle": detalle,
         },
-        headers=exc.headers,
+        headers=error.headers,
     )
 
 
 @app.exception_handler(SQLAlchemyError)
-async def manejar_error_bd(_request: Request, _exc: SQLAlchemyError) -> JSONResponse:
+async def manejar_error_de_persistencia(
+    _request: Request,
+    error: SQLAlchemyError,
+) -> JSONResponse:
+    logger.exception(
+        "Falló una operación de persistencia: %s",
+        error,
+    )
+
+    es_conexion = isinstance(error, OperationalError)
+
     return JSONResponse(
-        status_code=503,
+        status_code=503 if es_conexion else 500,
         content={
-            "codigo": "base_de_datos_no_disponible",
-            "mensaje": "No fue posible completar la operación de persistencia.",
-            "detalle": {},
+            "codigo": (
+                "servicio_no_disponible"
+                if es_conexion
+                else "error_interno"
+            ),
+            "mensaje": (
+                "La persistencia de viajes no está disponible."
+                if es_conexion
+                else "No fue posible completar la operación de persistencia."
+            ),
+            "detalle": (
+                {"database": "DOWN"}
+                if es_conexion
+                else {}
+            ),
         },
     )
