@@ -57,24 +57,7 @@ Servicio **CRUD de Viajes y zonas** del clúster **Rodar**. Administra las tabla
     └── openapi.json                # Contrato OpenAPI aprobado
 ```
 
-## Ejecutar en local
-
-```bash
-# Copie el ejemplo y complete valores (nunca suba secretos)
-cp .env.example .env
-
-# Levanta PostgreSQL + PostGIS local
-docker compose up -d
-
-# Aplica migraciones y carga semilla desde una BD vacía
-python scripts/apply_migrations.py
-python scripts/seed.py
-
-# Inicia la API CRUD
-uvicorn services.viajes_crud.app.main:app --reload --port 8100
-```
-
-La API queda en `http://localhost:8100` y `/health` responde `200`.
+Para levantar la API localmente, sigue la sección **Probar localmente la API CRUD de viajes**.
 
 ## Repositorios relacionados (clúster Rodar)
 
@@ -121,6 +104,69 @@ Las llamadas entre servicios pasan por el gateway. El gateway agrega `X-Gateway-
 - [Contrato OpenAPI MID](docs/openapi-mid.yaml).
 - [Contribución y Pull Requests](CONTRIBUTING.md).
 - [Configuración de GitHub, tablero y protección de ramas](docs/GITHUB_WORKFLOW.md).
+
+## Probar localmente la API CRUD de viajes
+
+En PowerShell, desde la raíz del repositorio:
+
+```powershell
+python -m pip install -r services\viajes-crud\requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Si ya existe .env, no se sobrescribe. Añade esta variable solo si falta:
+if (-not (Select-String -Path .env -Pattern '^GATEWAY_SECRET=' -Quiet)) {
+    Add-Content .env 'GATEWAY_SECRET=replace-with-a-local-development-secret'
+}
+docker compose up -d db
+Push-Location services\viajes-crud
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload --port 8100
+```
+
+La API CRUD queda en `http://localhost:8100`. `/health` y `/ready` son públicos.
+Mantén esta terminal abierta mientras haces las pruebas. Para detener Uvicorn,
+presiona `Ctrl+C`.
+
+### Autenticación local y Postman
+
+En local, usa el valor de `GATEWAY_SECRET` que aparece en tu archivo `.env`.
+Si lo copiaste de `.env.example`, el valor es:
+
+```text
+replace-with-a-local-development-secret
+```
+
+Ese es únicamente un valor de desarrollo local; puedes cambiarlo por otro
+secreto local, pero el header enviado debe coincidir exactamente con el valor
+de `GATEWAY_SECRET` en `.env`. No uses ni publiques credenciales del Gateway o
+secretos de producción.
+
+En Postman, para las rutas `/viajes`, agrega este header:
+
+| Key | Value |
+|---|---|
+| `X-Gateway-Secret` | El valor local configurado en `GATEWAY_SECRET` |
+
+`/health` y `/ready` no requieren el header. Swagger UI está disponible en
+`http://localhost:8100/docs`. En producción, el Gateway agrega
+`X-Gateway-Secret` al llamar al servicio y valida los scopes OAuth2; las pruebas
+locales directas al CRUD validan solo el secreto compartido.
+
+En otra terminal, desde la raíz, ejecuta las pruebas contra una base PostGIS
+**dedicada**, que el fixture limpia al iniciar:
+
+```powershell
+$testDb = (docker compose exec -T db psql -U viajes_zonas -tAc "SELECT 1 FROM pg_database WHERE datname = 'viajes_zonas_test'" | Out-String).Trim()
+if ($testDb -ne "1") {
+    docker compose exec -T db createdb -U viajes_zonas viajes_zonas_test
+}
+$env:TEST_DATABASE_URL = "postgresql+psycopg2://viajes_zonas:viajes_zonas_dev@localhost:5433/viajes_zonas_test"
+Push-Location services\viajes-crud
+python -m pytest
+Pop-Location
+```
+
+Si `viajes_zonas_test` ya existe, no vuelvas a crearla; verifica que sea una
+base local dedicada a pruebas antes de ejecutar pytest.
 
 ## Estado del desarrollo
 
