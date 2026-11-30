@@ -45,7 +45,7 @@ services:
     # pasar durante el initdb inicial, que reinicia el listener), luego migra y siembra.
     command:
       - sh
-      - -c
+      - -ec
       - |
         python - <<'PY'
         import os, time, psycopg

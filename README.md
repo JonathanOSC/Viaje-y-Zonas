@@ -58,23 +58,24 @@ GET /zonas/verificar?lat={lat}&lng={lng}
 
 ```text
 .
-├── docker-compose.yml              # PostgreSQL + PostGIS local
+├── docker-compose.yml              # Orquesta db + migrate + crud + mid
 ├── .env.example                    # Variables de entorno sin secretos
-├── requirements.txt                # Dependencias Python
-├── Dockerfile                      # Imagen de los servicios
-├── alembic.ini                     # Configuración de Alembic
-├── alembic/                        # Migraciones versionadas
+├── .dockerignore                   # Contexto de build mínimo
+├── requirements.txt                # Dependencias Python (base del repo)
 ├── services/
 │   ├── viajes-crud/                # API CRUD de Viajes y Zonas
+│   │   ├── Dockerfile              # Imagen del CRUD
+│   │   ├── alembic.ini             # Configuración de Alembic
+│   │   ├── alembic/                # Migraciones versionadas
 │   │   └── app/
-│   │       ├── api/routers/        # Endpoints: zonas, viajes y health
-│   │       ├── core/               # Configuración
-│   │       ├── models/             # Modelos SQLAlchemy
+│   │       ├── api/routers/        # Endpoints: zonas y health
+│   │       ├── core/               # Configuración y seguridad
 │   │       ├── schemas/            # Esquemas Pydantic
-│   │       ├── repositories/       # Acceso a datos
+│   │       ├── repositories/       # Acceso a datos (SQL + PostGIS)
 │   │       ├── services/           # Lógica de aplicación
-│   │       └── db/                 # Sesión y configuración SQLAlchemy
+│   │       └── db/                 # Sesión SQLAlchemy y semilla
 │   └── viajes-mid/                 # API MID de Viajes
+│       ├── Dockerfile              # Imagen del MID
 │       └── app/
 │           ├── api/routers/        # Endpoints: iniciar y finalizar
 │           ├── core/               # Configuración
@@ -131,8 +132,10 @@ curl http://localhost:8100/health    # CRUD -> {"status":"UP",...}
 curl http://localhost:8101/health    # MID  -> {"status":"UP",...}
 ```
 
-El endpoint `/health` (liveness) responde `200` sin tocar dependencias. El CRUD
-expone además `/ready` (readiness), que verifica la conexión a PostgreSQL.
+El endpoint `/health` (liveness) responde `200` sin tocar dependencias. Ambos
+servicios exponen además `/ready` (readiness): el del CRUD verifica la conexión
+a PostgreSQL; el del MID confirma que la configuración de dependencias está
+cargada.
 
 Parar o reiniciar:
 
