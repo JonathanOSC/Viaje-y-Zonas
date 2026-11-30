@@ -2,22 +2,57 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from datetime import datetime
+from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class IniciarViajeRequest(BaseModel):
-    usuario_id: str = Field(..., alias="usuarioId")
-    vehiculo_id: str = Field(..., alias="vehiculoId")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    model_config = {"populate_by_name": True}
+    usuario_id: str = Field(..., alias="usuarioId", min_length=1, max_length=64)
+    vehiculo_id: str = Field(..., alias="vehiculoId", min_length=1, max_length=64)
+
+    @field_validator("usuario_id", "vehiculo_id")
+    @classmethod
+    def ids_no_deben_estar_vacios(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("El identificador no puede estar vacío.")
+        return value
+
+
+class GeoJsonPoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["Point"]
+    coordinates: tuple[float, float]
+
+
+class ViajeResumen(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    id: int = Field(gt=0)
+    usuario_id: str = Field(alias="usuarioId")
+    vehiculo_id: str = Field(alias="vehiculoId")
+    estado: Literal["iniciado"]
+    inicio_en: datetime = Field(alias="inicioEn")
+    fin_en: datetime | None = Field(default=None, alias="finEn")
+    origen: GeoJsonPoint
+    destino: GeoJsonPoint | None = None
+    minutos: int | None = None
+    zona_destino_id: str | None = Field(default=None, alias="zonaDestinoId")
+
+
+class VehiculoReservadoResponse(BaseModel):
+    id: str
+    estado: Literal["en_viaje"]
 
 
 class IniciarViajeResponse(BaseModel):
-    viaje_id: str
-    estado: str
-    mensaje: str
+    viaje: ViajeResumen
+    vehiculo: VehiculoReservadoResponse
 
 
 class FinalizarViajeRequest(BaseModel):
@@ -33,6 +68,9 @@ class FinalizarViajeResponse(BaseModel):
 
 __all__ = [
     "IniciarViajeRequest",
+    "GeoJsonPoint",
+    "ViajeResumen",
+    "VehiculoReservadoResponse",
     "IniciarViajeResponse",
     "FinalizarViajeRequest",
     "FinalizarViajeResponse",

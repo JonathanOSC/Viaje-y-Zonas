@@ -313,12 +313,13 @@ def test_configuracion_lee_variables_de_entorno_y_normaliza_url(
 def test_archivo_env_fallback_selecciona_env_o_env_example(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    repository_root = Settings.model_config["env_file"].parent
+    env_files = Settings.model_config["env_file"]
+    repository_root = env_files[0].parent
     env_file = repository_root / ".env"
     env_example = repository_root / ".env.example"
-    expected = env_file if env_file.is_file() else env_example
+    expected = (env_example, env_file) if env_file.is_file() else (env_example,)
 
-    assert Settings.model_config["env_file"] == expected
+    assert env_files == expected
 
     for name in (
         "NOMINATIM_BASE_URL",

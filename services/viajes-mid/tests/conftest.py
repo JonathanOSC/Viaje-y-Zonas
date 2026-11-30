@@ -29,6 +29,12 @@ def _config_gateway(monkeypatch):
     monkeypatch.setattr(settings, "flota_url", "https://gw.test/flota", raising=False)
     monkeypatch.setattr(settings, "gateway_client_id", "mid-viajes", raising=False)
     monkeypatch.setattr(settings, "gateway_client_secret", "secreto-prueba", raising=False)
+    monkeypatch.setattr(
+        settings,
+        "token_scope",
+        "usuarios:leer billetera:escribir vehiculos:leer vehiculos:escribir viajes:escribir",
+        raising=False,
+    )
     monkeypatch.setattr(settings, "http_backoff_s", 0.0, raising=False)
     monkeypatch.setattr(settings, "http_max_reintentos", 2, raising=False)
     yield

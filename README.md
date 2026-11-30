@@ -170,6 +170,36 @@ Las pruebas HTTP y de validación funcionan sin PostgreSQL. Las pruebas de persi
 
 Estas pruebas consultan el esquema de `alembic/` ubicado en la raíz del repositorio y lo reinicializan antes de ejecutarse.
 
+Las pruebas del MID simulan Cuentas, Flota, Gateway y el CRUD; no requieren
+credenciales ni servicios remotos:
+
+```powershell
+Push-Location services\viajes-mid
+python -m pip install -r requirements.txt
+python -m pytest -q
+Pop-Location
+```
+
+Para probar el flujo contra servicios reales, ejecuta el MID en
+`http://localhost:8101` y configura credenciales OAuth2 válidas, los servicios
+de Cuentas/Flota y el Gateway. El MID también necesita el scope
+`viajes:escribir` concedido por el líder del Gateway para invocar
+internamente `POST /viajes`; esa ruta no debe exponerse a clientes finales.
+En Postman, usa `POST http://localhost:8101/viajes/iniciar` con **Body → raw →
+JSON**:
+
+```json
+{
+  "usuarioId": "1000000002",
+  "vehiculoId": "veh-0001"
+}
+```
+
+El MID toma el origen y batería desde Flota, consulta `saldo` en Cuentas y
+genera `inicioEn`. Las pruebas locales automatizadas simulan esas dependencias;
+la solicitud de Postman solo completará el flujo si el Gateway, sus scopes y
+las APIs reales están configurados. No envíes secretos del MID en Postman.
+
 ## Repositorios relacionados — Clúster Rodar
 
 - **Gateway:** `gateway/` (KrakenD + tokens). Enruta las solicitudes hacia los servicios del grupo.
@@ -291,7 +321,7 @@ La sustentación requiere que cada integrante pueda explicar y modificar los com
 - **Razón de selección y alternativas:** Nominatim resuelve geocodificación inversa con datos abiertos y sin una clave o costo por solicitud en el servidor público, adecuada para el uso moderado de este proyecto. Las APIs comerciales de mapas pueden ofrecer cuotas, SLA y soporte según su plan, pero implican credenciales y costos sujetos al proveedor. Una instancia propia de Nominatim permite mayor control, a cambio de infraestructura y operación. Una API de clima no responde a la necesidad de convertir coordenadas en lugares.
 - **Límites y costo:** el servidor público de Nominatim no ofrece SLA y su política establece un máximo de una solicitud por segundo por aplicación, uso moderado, identificación del cliente y caché. No se debe usar para autocomplete ni geocodificación masiva. El adaptador limita llamadas a una por segundo por instancia, aplica caché acotada y reintentos finitos. El servicio público no cobra por solicitud; capacidad y condiciones pueden cambiar, por lo que debe revisarse su política antes de desplegar.
 - **Autenticación e identificación:** el endpoint público no requiere API key. `NOMINATIM_USER_AGENT` configura un User-Agent identificable con un contacto del proyecto. No se incluyen credenciales en el repositorio.
-- **Configuración:** URL, User-Agent, ruta reverse, timeout, reintentos, espera entre solicitudes y caché se obtienen de variables de entorno o de `.env`; no hay valores configurables del proveedor codificados en la aplicación. Si `.env` no existe, la configuración carga `.env.example` para facilitar pruebas locales; las variables de entorno tienen prioridad.
+- **Configuración:** URL, User-Agent, ruta reverse, timeout, reintentos, espera entre solicitudes y caché se obtienen de variables de entorno o de `.env`; no hay valores configurables del proveedor codificados en la aplicación. `.env.example` aporta valores predeterminados y `.env` los sobrescribe cuando existe; las variables de entorno tienen prioridad.
 - **Atribución:** las respuestas resueltas incluyen `© OpenStreetMap contributors`. Ver [copyright y atribución OSM](https://www.openstreetmap.org/copyright).
 - **Resiliencia y degradación:** timeout explícito, hasta dos reintentos con backoff acotado y caché en memoria con TTL y tamaño configurables. Si el proveedor no responde, falla o limita el tráfico, el adaptador devuelve `status="degraded"` con los campos de dirección vacíos; si no existe resultado, devuelve `status="not_found"`. No expone cuerpo, URL, excepción ni detalles internos del proveedor. El MID debe tratar ambos estados como ausencia de geocodificación y no basar decisiones de viaje o geocerca en esa respuesta.
 - **Uso al desplegar:** conservar una única instancia compartida del adaptador por proceso. Si se ejecutan múltiples procesos o réplicas contra el servidor público, hace falta un limitador compartido entre ellos o cambiar a una instancia o proveedor apropiado; los límites locales de cada proceso por sí solos no coordinan ese tráfico.
