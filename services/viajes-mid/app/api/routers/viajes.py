@@ -27,14 +27,24 @@ def get_service() -> ViajeService:
     return ViajeService()
 
 
-@router.post("/viajes/iniciar", response_model=IniciarViajeResponse, status_code=status.HTTP_201_CREATED)
-def iniciar_viaje(datos: IniciarViajeRequest, service: ViajeService = Depends(get_service)):
+@router.post(
+    "/viajes/iniciar",
+    response_model=IniciarViajeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def iniciar_viaje(
+    datos: IniciarViajeRequest,
+    service: ViajeService = Depends(get_service),
+):
     """Inicia un viaje: valida saldo (Cuentas), vehiculo y bateria (Flota),
     reserva el vehiculo y crea el viaje."""
     return service.iniciar_viaje(datos.usuario_id, datos.vehiculo_id)
 
 
-@router.post("/viajes/{viaje_id}/finalizar", response_model=FinalizarViajeResponse)
+@router.post(
+    "/viajes/{viaje_id}/finalizar",
+    response_model=FinalizarViajeResponse,
+)
 def finalizar_viaje(
     viaje_id: str,
     datos: FinalizarViajeRequest,

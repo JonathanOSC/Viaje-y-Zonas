@@ -1,5 +1,7 @@
 """Errores de aplicación con el formato común del clúster."""
 
+from __future__ import annotations
+
 from typing import Any
 
 

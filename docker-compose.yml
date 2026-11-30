@@ -1,4 +1,11 @@
-version: "3.9"
+# Entorno de desarrollo completo del clúster Viajes y zonas.
+# Levanta PostgreSQL+PostGIS, aplica migraciones y semilla, y arranca CRUD y MID.
+#
+# Un solo comando desde cero:
+#   docker compose up --build
+#
+# Orden de arranque garantizado por healthchecks:
+#   db (sana) -> migrate (migraciones + semilla, termina) -> crud (sano) -> mid
 
 services:
   db:
@@ -6,19 +13,115 @@ services:
     container_name: viajes-zonas-db
     restart: unless-stopped
     environment:
-      POSTGRES_DB: viajes_zonas
-      POSTGRES_USER: viajes_zonas
-      # Contraseña solo de desarrollo local. En producción usar secreto administrado.
-      POSTGRES_PASSWORD: viajes_zonas_dev
+      POSTGRES_DB: ${POSTGRES_DB:-viajes_zonas}
+      POSTGRES_USER: ${POSTGRES_USER:-viajes_zonas}
+      # Contraseña solo de desarrollo local. En producción: secreto administrado.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-viajes_zonas_dev}
     ports:
-      - "5433:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - viajes_zonas_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U viajes_zonas -d viajes_zonas"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-viajes_zonas} -d ${POSTGRES_DB:-viajes_zonas}"]
       interval: 5s
       timeout: 5s
       retries: 10
+      # Evita marcar healthy durante el initdb del primer arranque (reinicia el listener).
+      start_period: 20s
+
+  # Servicio de un solo uso: aplica migraciones Alembic y carga la semilla.
+  # Termina al completar; es reproducible desde una BD vacía.
+  migrate:
+    build:
+      context: .
+      dockerfile: services/viajes-crud/Dockerfile
+    container_name: viajes-zonas-migrate
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://viajes_zonas:viajes_zonas_dev@db:5432/viajes_zonas}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Espera activa a que Postgres acepte conexiones TCP (el healthcheck puede
+    # pasar durante el initdb inicial, que reinicia el listener), luego migra y siembra.
+    command:
+      - sh
+      - -ec
+      - |
+        python - <<'PY'
+        import os, time, psycopg
+        url = os.environ["DATABASE_URL"].replace("postgresql+psycopg", "postgresql")
+        for i in range(30):
+            try:
+                psycopg.connect(url, connect_timeout=3).close()
+                print("Postgres acepta conexiones")
+                break
+            except Exception as e:
+                print(f"esperando a Postgres... ({i+1}): {e}")
+                time.sleep(2)
+        else:
+            raise SystemExit("Postgres no respondio a tiempo")
+        PY
+        alembic upgrade head && python -m app.db.seed
+    restart: "no"
+
+  crud:
+    build:
+      context: .
+      dockerfile: services/viajes-crud/Dockerfile
+    container_name: viajes-zonas-crud
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://viajes_zonas:viajes_zonas_dev@db:5432/viajes_zonas}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-dev-gateway-secret}
+    ports:
+      - "${API_CRUD_PORT:-8100}:8100"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8100/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  mid:
+    build:
+      context: .
+      dockerfile: services/viajes-mid/Dockerfile
+    container_name: viajes-zonas-mid
+    restart: unless-stopped
+    environment:
+      # URLs de dependencias inyectadas por entorno (nada escrito en duro).
+      GATEWAY_URL: ${GATEWAY_URL:-https://gateway.example.test}
+      GATEWAY_TOKEN_URL: ${GATEWAY_TOKEN_URL:-https://gateway.example.test/token}
+      GATEWAY_CLIENT_ID: ${GATEWAY_CLIENT_ID:-mid-viajes}
+      GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-replace-me}
+      CUENTAS_URL: ${CUENTAS_URL:-https://gateway.example.test/cuentas}
+      FLOTA_URL: ${FLOTA_URL:-https://gateway.example.test/flota}
+      # API de tercero Nominatim (Issue #9): el Settings del MID los exige.
+      NOMINATIM_BASE_URL: ${NOMINATIM_BASE_URL:-https://nominatim.openstreetmap.org}
+      NOMINATIM_USER_AGENT: "${NOMINATIM_USER_AGENT:-Viajes-y-Zonas-MID/1.0 (contact: https://github.com/JonathanOSC/Viaje-y-Zonas/issues)}"
+      NOMINATIM_REVERSE_PATH: ${NOMINATIM_REVERSE_PATH:-/reverse}
+      NOMINATIM_TIMEOUT_SECONDS: ${NOMINATIM_TIMEOUT_SECONDS:-3}
+      NOMINATIM_MAX_RETRIES: ${NOMINATIM_MAX_RETRIES:-2}
+      NOMINATIM_RETRY_BACKOFF_SECONDS: ${NOMINATIM_RETRY_BACKOFF_SECONDS:-0.25}
+      NOMINATIM_MIN_INTERVAL_SECONDS: ${NOMINATIM_MIN_INTERVAL_SECONDS:-1}
+      NOMINATIM_CACHE_TTL_SECONDS: ${NOMINATIM_CACHE_TTL_SECONDS:-86400}
+      NOMINATIM_CACHE_MAX_ENTRIES: ${NOMINATIM_CACHE_MAX_ENTRIES:-500}
+    ports:
+      - "${API_MID_PORT:-8101}:8101"
+    depends_on:
+      crud:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8101/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   viajes_zonas_data:

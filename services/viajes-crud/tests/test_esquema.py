@@ -9,6 +9,8 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import configuracion_alembic, vaciar_base
 
+pytestmark = pytest.mark.db
+
 CUADRADO = {
     "type": "Polygon",
     "coordinates": [
@@ -99,7 +101,7 @@ def test_las_tablas_son_solo_las_propias(engine):
             )
         }
     # spatial_ref_sys la crea PostGIS. No debe haber usuarios, billeteras ni vehículos.
-    assert tablas - {"spatial_ref_sys"} == {"zonas", "viajes", "alembic_version"}
+    assert tablas - {"spatial_ref_sys"} == {"zonas", "viajes", "schema_migrations"}
 
 
 def test_las_geometrias_declaran_srid_4326_y_tipo(engine):

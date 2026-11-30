@@ -47,7 +47,10 @@ class ViajeService:
         if billetera.get("saldo", 0) < settings.saldo_minimo:
             raise HTTPException(
                 status_code=409,
-                detail={"codigo": "saldo_insuficiente", "mensaje": "Saldo insuficiente para iniciar viaje"},
+                detail={
+                    "codigo": "saldo_insuficiente",
+                    "mensaje": "Saldo insuficiente para iniciar viaje",
+                },
             )
 
         # 2. Vehiculo disponible y bateria suficiente (Flota)
@@ -55,12 +58,18 @@ class ViajeService:
         if vehiculo.get("estado") != "disponible":
             raise HTTPException(
                 status_code=409,
-                detail={"codigo": "vehiculo_no_disponible", "mensaje": "El vehiculo no esta disponible"},
+                detail={
+                    "codigo": "vehiculo_no_disponible",
+                    "mensaje": "El vehiculo no esta disponible",
+                },
             )
         if vehiculo.get("bateriaPct", 0) < settings.bateria_minima:
             raise HTTPException(
                 status_code=409,
-                detail={"codigo": "bateria_insuficiente", "mensaje": "Bateria insuficiente para iniciar viaje"},
+                detail={
+                    "codigo": "bateria_insuficiente",
+                    "mensaje": "Bateria insuficiente para iniciar viaje",
+                },
             )
 
         # 3. Reservar vehiculo (cambio atomico a en_viaje en Flota)
@@ -105,4 +114,7 @@ class ViajeService:
         try:
             return func(*args)
         except IntegrationError as exc:
-            raise HTTPException(status_code=exc.status, detail=exc.to_error_comun()) from exc
+            raise HTTPException(
+                status_code=exc.status,
+                detail=exc.to_error_comun(),
+            ) from exc
