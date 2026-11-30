@@ -109,32 +109,58 @@ cp .env.example .env
 
 No se deben subir archivos `.env` ni credenciales reales al repositorio.
 
-### 2. Levantar PostgreSQL con PostGIS
+### 2. Levantar todo el entorno con un solo comando
 
 ```bash
-docker compose up -d
+docker compose up --build
 ```
 
-### 3. Aplicar migraciones y cargar datos semilla
+Esto construye y arranca, en orden, con healthchecks que garantizan la secuencia:
+
+1. **db** — PostgreSQL + PostGIS (volumen persistente `viajes_zonas_data`).
+2. **migrate** — espera a la BD, aplica las migraciones Alembic y carga la semilla
+   de zonas. Es un contenedor de un solo uso: se ejecuta y termina.
+3. **crud** — API CRUD de Viajes y zonas, en `http://localhost:8100`.
+4. **mid** — API MID de Viajes, en `http://localhost:8101`.
+
+Verificar que están arriba:
 
 ```bash
-python scripts/apply_migrations.py
-python scripts/seed.py
+docker compose ps
+curl http://localhost:8100/health    # CRUD -> {"status":"UP",...}
+curl http://localhost:8101/health    # MID  -> {"status":"UP",...}
 ```
 
-### 4. Iniciar la API CRUD
+El endpoint `/health` (liveness) responde `200` sin tocar dependencias. El CRUD
+expone además `/ready` (readiness), que verifica la conexión a PostgreSQL.
+
+Parar o reiniciar:
 
 ```bash
-uvicorn app.main:app --app-dir services/viajes-crud --reload --port 8100
+docker compose down       # detiene y elimina contenedores (conserva la BD)
+docker compose down -v    # además borra el volumen (reinicia la BD desde cero)
 ```
 
-La API queda disponible en:
+Reiniciar los servicios **no** borra la base de datos: el volumen la conserva.
 
-```text
-http://localhost:8100
+#### Variables de entorno
+
+Todas las URLs de dependencias (gateway, Cuentas, Flota) y los secretos se
+inyectan por entorno; no hay nada escrito en duro. El compose trae valores de
+desarrollo por defecto, así que levanta sin `.env`. Para apuntar a servicios
+reales, copie `.env.example` a `.env` y complete los valores. **`.env` está
+ignorado por Git**; solo se versiona `.env.example`. Ningún valor por defecto
+sirve en producción.
+
+### Alternativa: ejecución manual (sin Docker)
+
+```bash
+# Con una BD PostGIS ya disponible y DATABASE_URL exportada:
+cd services/viajes-crud
+alembic upgrade head
+python -m app.db.seed
+uvicorn app.main:app --reload --port 8100
 ```
-
-El endpoint `/health` permite verificar el estado del servicio y debe responder con HTTP `200`.
 
 ## Ejecución de pruebas
 
