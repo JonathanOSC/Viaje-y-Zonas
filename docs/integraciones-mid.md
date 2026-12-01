@@ -18,17 +18,24 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 >
 > ```
 > client_id: mid-viajes
-> alcances:  usuarios:leer, billetera:escribir, vehiculos:leer, vehiculos:escribir
+> alcances externos confirmados: usuarios:leer, billetera:escribir,
+> vehiculos:leer, vehiculos:escribir
 > ```
 >
-> Coinciden exactamente con `GATEWAY_CLIENT_ID` y `TOKEN_SCOPE` de este
-> servicio. El token dura `TOKEN_TTL_S=900` (15 min), emisor `rodar-gateway`,
+> `GATEWAY_CLIENT_ID` y los cuatro alcances externos confirmados coinciden con
+> el catálogo. El MID además solicita `viajes:escribir` para su llamada
+> interna al CRUD; esa concesión está pendiente de autorización del líder del
+> Gateway. El token dura `TOKEN_TTL_S=900` (15 min), emisor `rodar-gateway`,
 > audiencia `rodar` (RS256; el gateway lo valida, el MID no).
 >
 > **Pendiente (no es contrato, es entrega de credenciales):** el líder del
 > gateway debe entregar por canal seguro la `GATEWAY_URL` desplegada y el
 > `client_secret` de `mid-viajes`. Las casillas "Confirmado" quedan listas para
 > marcar cuando ese intercambio ocurra.
+>
+> La persistencia del inicio también requiere que el Gateway conceda
+> `viajes:escribir` al `mid-viajes` y enrute `POST /viajes` al CRUD propio.
+> Esta es una ruta interna: no debe exponerse a clientes finales.
 
 ## Matriz de rutas y scopes
 
@@ -38,6 +45,17 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 |---|---|---|---|---|---|
 | Consultar billetera | `GET /usuarios/{id}/billetera` | `GET /cuentas/usuarios/{usuario_id}/billetera` | GET | `usuarios:leer` | [x] |
 | Liquidar viaje | `POST /liquidaciones` | `POST /cuentas/liquidaciones` | POST | `billetera:escribir` | [x] |
+
+### Persistencia propia de Viajes
+
+| Operación | Ruta | Método | Scope | Uso |
+|---|---|---|---|---|
+| Crear viaje iniciado | `POST /viajes` | POST | `viajes:escribir` | Ruta interna del CRUD, invocada por el MID tras reservar el vehículo |
+
+El MID toma `origen` de `ubicacion` del vehículo en Flota (GeoJSON con
+coordenadas `[longitud, latitud]`) y genera `inicioEn` en UTC. La billetera de
+Cuentas se interpreta desde su campo `saldo` en COP; el inicio se permite si
+es igual o superior a `SALDO_MINIMO`.
 
 ### Flota (prefijo público `/flota`)
 
@@ -59,11 +77,13 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 El MID solicita un token OAuth2 (client credentials) con el conjunto:
 
 ```
-usuarios:leer billetera:escribir vehiculos:leer vehiculos:escribir
+usuarios:leer billetera:escribir vehiculos:leer vehiculos:escribir viajes:escribir
 ```
 
-Configurable en `TOKEN_SCOPE`. El gateway exige el scope por ruta; pedir un
-subconjunto mayor al de la cuenta del MID da `400 invalid_scope`.
+Configurable en `TOKEN_SCOPE`. El Gateway debe conceder `viajes:escribir` al
+cliente MID para la llamada interna al CRUD; confirmar esa autorización con su
+líder antes de integrar contra el Gateway compartido. El Gateway exige el scope
+por ruta; pedir un alcance no concedido da `400 invalid_scope`.
 
 ## Gateway: autenticación y seguridad
 
@@ -105,11 +125,10 @@ variables de entorno / secretos de la plataforma, nunca en el código ni en git.
 
 ## Pruebas (criterio 7)
 
-`services/viajes-mid/tests/` usa `httpx.MockTransport`: sin red, deterministas.
-Cubren token (cache y renovación), `401` (renovar + un reintento), `403` (sin
-reintento), `5xx`/timeout con reintentos limitados, traducción de `404`/`409`,
-que no se envía `X-Gateway-Secret`, las rutas públicas correctas, y la
-degradación de la liquidación.
+`services/viajes-mid/tests/` usa fakes y `httpx.MockTransport`: sin red,
+deterministas. Cubren la secuencia saldo → vehículo → reserva → persistencia,
+validaciones, concurrencia, compensación, token (caché y renovación), fallos
+de Gateway, que no se envía `X-Gateway-Secret`, rutas y payloads.
 
 ## Colección Postman
 

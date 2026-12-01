@@ -14,15 +14,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
-_ENV_FILE = _REPOSITORY_ROOT / ".env"
-
-if not _ENV_FILE.is_file():
-    _ENV_FILE = _REPOSITORY_ROOT / ".env.example"
+_ENV_FILES = tuple(
+    path
+    for path in (
+        _REPOSITORY_ROOT / ".env.example",
+        _REPOSITORY_ROOT / ".env",
+    )
+    if path.is_file()
+)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=_ENV_FILE,
+        env_file=_ENV_FILES,
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -61,7 +65,7 @@ class Settings(BaseSettings):
     # Alcances solicitados al Gateway
     token_scope: str = (
         "usuarios:leer billetera:escribir "
-        "vehiculos:leer vehiculos:escribir"
+        "vehiculos:leer vehiculos:escribir viajes:escribir"
     )
 
     # Renovación anticipada del token
@@ -72,6 +76,7 @@ class Settings(BaseSettings):
     scope_liquidar: str = "billetera:escribir"
     scope_vehiculo_leer: str = "vehiculos:leer"
     scope_vehiculo_escribir: str = "vehiculos:escribir"
+    scope_viaje_escribir: str = "viajes:escribir"
 
     # --------------------------------------------------------
     # TRANSPORTE HTTP

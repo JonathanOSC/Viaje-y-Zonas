@@ -15,13 +15,20 @@ Ninguna URL de otro servicio esta escrita en duro: todas provienen de
 from __future__ import annotations
 
 from typing import Any, Optional
+from urllib.parse import quote
 
 import httpx
 
 from clients.base import BaseGatewayClient, GatewayAuth
 from core.config import settings
 
-__all__ = ["GatewayAuth", "CuentasClient", "FlotaClient", "crear_clientes"]
+__all__ = [
+    "GatewayAuth",
+    "CuentasClient",
+    "FlotaClient",
+    "ViajesClient",
+    "crear_clientes",
+]
 
 
 class CuentasClient(BaseGatewayClient):
@@ -32,7 +39,9 @@ class CuentasClient(BaseGatewayClient):
 
     def obtener_billetera(self, usuario_id: str) -> dict[str, Any]:
         """GET /cuentas/usuarios/{usuario_id}/billetera (scope usuarios:leer)."""
-        return self.request("GET", f"/usuarios/{usuario_id}/billetera")
+        return self.request(
+            "GET", f"/usuarios/{quote(usuario_id, safe='')}/billetera"
+        )
 
     def liquidar(self, viaje_id: str) -> dict[str, Any]:
         """POST /cuentas/liquidaciones (scope billetera:escribir).
@@ -51,7 +60,7 @@ class FlotaClient(BaseGatewayClient):
 
     def obtener_vehiculo(self, vehiculo_id: str) -> dict[str, Any]:
         """GET /flota/vehiculos/{vehiculo_id} (scope vehiculos:leer)."""
-        return self.request("GET", f"/vehiculos/{vehiculo_id}")
+        return self.request("GET", f"/vehiculos/{quote(vehiculo_id, safe='')}")
 
     def cambiar_estado(
         self,
@@ -71,7 +80,11 @@ class FlotaClient(BaseGatewayClient):
             cuerpo["ubicacion"] = ubicacion
         if bateria_pct is not None:
             cuerpo["bateriaPct"] = bateria_pct
-        return self.request("PATCH", f"/vehiculos/{vehiculo_id}/estado", json=cuerpo)
+        return self.request(
+            "PATCH",
+            f"/vehiculos/{quote(vehiculo_id, safe='')}/estado",
+            json=cuerpo,
+        )
 
     def verificar_localidad(self, lat: float, lng: float) -> dict[str, Any]:
         """GET /flota/localidades/verificar?lat&lng (scope vehiculos:leer).
@@ -83,6 +96,33 @@ class FlotaClient(BaseGatewayClient):
         """
         return self.request(
             "GET", "/localidades/verificar", params={"lat": lat, "lng": lng}
+        )
+
+
+class ViajesClient(BaseGatewayClient):
+    """Acceso interno al CRUD propio mediante el Gateway."""
+
+    def __init__(self, client: httpx.Client, auth: GatewayAuth):
+        super().__init__(client, auth, settings.gateway_url)
+
+    def crear_viaje(
+        self,
+        usuario_id: str,
+        vehiculo_id: str,
+        *,
+        inicio_en: str,
+        origen: dict[str, Any],
+    ) -> dict[str, Any]:
+        """POST /viajes (scope viajes:escribir, ruta interna del MID)."""
+        return self.request(
+            "POST",
+            "/viajes",
+            json={
+                "usuarioId": usuario_id,
+                "vehiculoId": vehiculo_id,
+                "inicioEn": inicio_en,
+                "origen": origen,
+            },
         )
 
 

@@ -15,6 +15,11 @@ paths:
     post:
       tags: [MID Viajes]
       summary: Iniciar viaje
+      description: >
+        Valida el saldo con Cuentas y el vehículo con Flota, reserva el
+        vehículo de forma atómica y luego persiste el viaje mediante el
+        endpoint interno POST /viajes del CRUD. El origen se toma de la
+        ubicación actual del vehículo y la hora de inicio la genera el MID.
       operationId: iniciarViaje
       security:
         - oauth2: [viajes:escribir]

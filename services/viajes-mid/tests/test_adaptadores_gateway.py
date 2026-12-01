@@ -7,11 +7,12 @@ Validan los criterios de aceptacion del issue.
 from __future__ import annotations
 
 import json
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
 
-from clients.gateway import CuentasClient, FlotaClient, GatewayAuth
+from clients.gateway import CuentasClient, FlotaClient, GatewayAuth, ViajesClient
 from core.config import settings
 from core.errors import IntegrationError
 
@@ -60,7 +61,13 @@ def construir(sim: GatewaySimulado):
     transport = httpx.MockTransport(sim.handler)
     client = httpx.Client(transport=transport)
     auth = GatewayAuth(client)
-    return client, auth, CuentasClient(client, auth), FlotaClient(client, auth)
+    return (
+        client,
+        auth,
+        CuentasClient(client, auth),
+        FlotaClient(client, auth),
+        ViajesClient(client, auth),
+    )
 
 
 def _peticiones_a(sim: GatewaySimulado, path: str) -> list[httpx.Request]:
@@ -73,7 +80,7 @@ def _peticiones_a(sim: GatewaySimulado, path: str) -> list[httpx.Request]:
 
 def test_token_se_obtiene_y_se_cachea():
     sim = GatewaySimulado()
-    client, auth, cuentas, _ = construir(sim)
+    client, auth, cuentas, _, _ = construir(sim)
     with client:
         sim.responder("GET", "/cuentas/usuarios/u1/billetera", [
             httpx.Response(200, json={"saldo": 9000}),
@@ -87,7 +94,7 @@ def test_token_se_obtiene_y_se_cachea():
 
 def test_token_bearer_se_envia_y_no_se_filtra_el_secreto():
     sim = GatewaySimulado()
-    client, _, cuentas, _ = construir(sim)
+    client, _, cuentas, _, _ = construir(sim)
     with client:
         sim.responder("GET", "/cuentas/usuarios/u1/billetera", [
             httpx.Response(200, json={"saldo": 9000}),
@@ -123,7 +130,7 @@ def test_token_fallido_se_traduce_sin_filtrar_cuerpo():
 
 def test_401_renueva_token_y_reintenta_una_vez():
     sim = GatewaySimulado()
-    client, _, cuentas, _ = construir(sim)
+    client, _, cuentas, _, _ = construir(sim)
     with client:
         sim.responder("GET", "/cuentas/usuarios/u1/billetera", [
             httpx.Response(401),
@@ -141,7 +148,7 @@ def test_401_renueva_token_y_reintenta_una_vez():
 
 def test_401_persistente_no_reintenta_mas_de_una_vez():
     sim = GatewaySimulado()
-    client, _, cuentas, _ = construir(sim)
+    client, _, cuentas, _, _ = construir(sim)
     with client:
         sim.responder("GET", "/cuentas/usuarios/u1/billetera", [
             httpx.Response(401),
@@ -161,7 +168,7 @@ def test_401_persistente_no_reintenta_mas_de_una_vez():
 
 def test_403_no_reintenta():
     sim = GatewaySimulado()
-    client, _, cuentas, _ = construir(sim)
+    client, _, cuentas, _, _ = construir(sim)
     with client:
         sim.responder("POST", "/cuentas/liquidaciones", [
             httpx.Response(403),
@@ -182,7 +189,7 @@ def test_403_no_reintenta():
 
 def test_5xx_reintenta_y_luego_tiene_exito():
     sim = GatewaySimulado()
-    client, _, _, flota = construir(sim)
+    client, _, _, flota, _ = construir(sim)
     with client:
         sim.responder("GET", "/flota/vehiculos/v1", [
             httpx.Response(503),
@@ -196,7 +203,7 @@ def test_5xx_reintenta_y_luego_tiene_exito():
 
 def test_5xx_persistente_agota_reintentos_y_traduce_503():
     sim = GatewaySimulado()
-    client, _, _, flota = construir(sim)
+    client, _, _, flota, _ = construir(sim)
     with client:
         sim.responder("GET", "/flota/vehiculos/v1", [
             httpx.Response(500), httpx.Response(500),
@@ -232,7 +239,7 @@ def test_timeout_se_reintenta_y_se_traduce_a_504():
 
 def test_404_se_traduce_a_no_encontrado():
     sim = GatewaySimulado()
-    client, _, cuentas, _ = construir(sim)
+    client, _, cuentas, _, _ = construir(sim)
     with client:
         sim.responder("GET", "/cuentas/usuarios/u404/billetera", [httpx.Response(404)])
         with pytest.raises(IntegrationError) as exc:
@@ -243,7 +250,7 @@ def test_404_se_traduce_a_no_encontrado():
 
 def test_409_conserva_solo_el_codigo_remoto_sin_filtrar_el_resto():
     sim = GatewaySimulado()
-    client, _, _, flota = construir(sim)
+    client, _, _, flota, _ = construir(sim)
     with client:
         sim.responder("PATCH", "/flota/vehiculos/v1/estado", [
             httpx.Response(409, json={"codigo": "conflicto_estado", "interno": "trace-secreta"}),
@@ -262,19 +269,30 @@ def test_409_conserva_solo_el_codigo_remoto_sin_filtrar_el_resto():
 
 def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
     sim = GatewaySimulado()
-    client, _, cuentas, flota = construir(sim)
+    client, _, cuentas, flota, viajes = construir(sim)
     with client:
         sim.responder("GET", "/cuentas/usuarios/u1/billetera", [httpx.Response(200, json={"saldo": 1})])
         sim.responder("POST", "/cuentas/liquidaciones", [httpx.Response(200, json={"total": 1})])
         sim.responder("GET", "/flota/vehiculos/v1", [httpx.Response(200, json={"estado": "disponible", "bateriaPct": 9})])
         sim.responder("PATCH", "/flota/vehiculos/v1/estado", [httpx.Response(200, json={"estado": "en_viaje"})])
         sim.responder("GET", "/flota/localidades/verificar", [httpx.Response(200, json={"localidad": "x"})])
+        sim.responder(
+            "POST",
+            "/viajes",
+            [httpx.Response(201, json={"id": 1, "estado": "iniciado"})],
+        )
 
         cuentas.obtener_billetera("u1")
         cuentas.liquidar("via-1")
         flota.obtener_vehiculo("v1")
         flota.cambiar_estado("v1", "en_viaje")
         flota.verificar_localidad(4.711, -74.072)
+        viajes.crear_viaje(
+            "u1",
+            "v1",
+            inicio_en="2026-11-30T18:00:00+00:00",
+            origen={"type": "Point", "coordinates": [-74.0721, 4.711]},
+        )
 
     rutas = {(p.method, p.url.path) for p in sim.peticiones if p.url.path != "/token"}
     assert rutas == {
@@ -283,12 +301,15 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
         ("GET", "/flota/vehiculos/v1"),
         ("PATCH", "/flota/vehiculos/v1/estado"),
         ("GET", "/flota/localidades/verificar"),
+        ("POST", "/viajes"),
     }
+    token_payload = parse_qs(_peticiones_a(sim, "/token")[0].content.decode())
+    assert "viajes:escribir" in token_payload["scope"][0].split()
 
 
 def test_liquidar_envia_viajeId_en_el_cuerpo():
     sim = GatewaySimulado()
-    client, _, cuentas, _ = construir(sim)
+    client, _, cuentas, _, _ = construir(sim)
     with client:
         sim.responder("POST", "/cuentas/liquidaciones", [httpx.Response(200, json={"total": 1})])
         cuentas.liquidar("via-42")
@@ -298,10 +319,35 @@ def test_liquidar_envia_viajeId_en_el_cuerpo():
 
 def test_verificar_localidad_envia_lat_lng_como_query():
     sim = GatewaySimulado()
-    client, _, _, flota = construir(sim)
+    client, _, _, flota, _ = construir(sim)
     with client:
         sim.responder("GET", "/flota/localidades/verificar", [httpx.Response(200, json={})])
         flota.verificar_localidad(4.711, -74.072)
     req = _peticiones_a(sim, "/flota/localidades/verificar")[0]
     assert req.url.params["lat"] == "4.711"
     assert req.url.params["lng"] == "-74.072"
+
+
+def test_crear_viaje_envia_el_origen_y_la_fecha_al_crud_interno():
+    sim = GatewaySimulado()
+    client, _, _, _, viajes = construir(sim)
+    with client:
+        sim.responder(
+            "POST",
+            "/viajes",
+            [httpx.Response(201, json={"id": 42, "estado": "iniciado"})],
+        )
+        viajes.crear_viaje(
+            "1000000002",
+            "veh-0001",
+            inicio_en="2026-11-30T18:00:00+00:00",
+            origen={"type": "Point", "coordinates": [-74.0721, 4.711]},
+        )
+
+    peticion = _peticiones_a(sim, "/viajes")[0]
+    assert json.loads(peticion.content) == {
+        "usuarioId": "1000000002",
+        "vehiculoId": "veh-0001",
+        "inicioEn": "2026-11-30T18:00:00+00:00",
+        "origen": {"type": "Point", "coordinates": [-74.0721, 4.711]},
+    }

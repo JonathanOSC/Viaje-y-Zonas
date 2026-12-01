@@ -10,6 +10,8 @@ adaptadores (`clients/`) via `IntegrationError`, y el servicio la convierte en
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from fastapi import APIRouter, Depends, status
 
 from schemas import (
@@ -23,8 +25,12 @@ from services.viaje_service import ViajeService
 router = APIRouter(tags=["viajes-mid"])
 
 
-def get_service() -> ViajeService:
-    return ViajeService()
+def get_service() -> Iterator[ViajeService]:
+    service = ViajeService()
+    try:
+        yield service
+    finally:
+        service.close()
 
 
 @router.post(
