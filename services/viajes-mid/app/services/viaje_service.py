@@ -145,18 +145,183 @@ class ViajeService:
         lat: float,
         lng: float,
     ) -> dict[str, Any]:
-        liquidacion: dict = {}
-        advertencia: Optional[str] = None
+        """Orquesta el cierre de un viaje (contrato del Issue #8).
+
+        Secuencia: consultar viaje -> verificar localidad (Flota) y zona propia ->
+        calcular minutos y batería -> persistir el cierre en el CRUD (atómico) ->
+        liberar el vehículo -> disparar la liquidación. Las fallas que ocurren
+        DESPUÉS de persistir el cierre no revierten el viaje: se reportan como
+        advertencias (liberación o liquidación pendientes).
+        """
+        advertencias: list[str] = []
+
+        # 1. Consultar el viaje y validar que esté 'iniciado'.
+        viaje = self._consultar_dependencia(
+            self.viajes.obtener_viaje,
+            viaje_id,
+            codigo_404="viaje_no_encontrado",
+            mensaje_404="El viaje no existe.",
+        )
+        estado = viaje.get("estado")
+        if estado != "iniciado":
+            self._error(
+                409,
+                "viaje_no_finalizable",
+                "El viaje no está en estado 'iniciado'.",
+            )
+        vehiculo_id = viaje.get("vehiculoId") or viaje.get("vehiculo_id")
+        inicio_en = self._parsear_fecha(viaje.get("inicioEn") or viaje.get("inicio_en"))
+
+        # 2. Verificar localidad en Flota (fuera de Bogotá no bloquea el cierre).
+        dentro_de_bogota = True
+        try:
+            localidad = self.flota.verificar_localidad(lat, lng)
+            dentro_de_bogota = bool(localidad.get("dentroDeBogota", True))
+        except IntegrationError as exc:
+            # Si Flota no responde para verificar localidad, no bloqueamos el cierre;
+            # lo tratamos como ubicación no confirmada.
+            logger.warning(
+                "No se pudo verificar la localidad en Flota.",
+                extra={"incidencia": "localidad_no_verificada", "codigo": exc.codigo},
+            )
+            advertencias.append("localidad_no_verificada")
+        if not dentro_de_bogota:
+            advertencias.append("destino_fuera_de_cobertura")
+
+        # 3. Verificar zona propia (multa si es prohibida; zona de destino si aplica).
+        multa = False
+        zona_destino_id: Optional[str] = None
+        try:
+            verificacion = self.viajes.verificar_zona(lat, lng)
+            zonas = verificacion.get("zonas") or []
+            if any(z.get("tipo") == "prohibida" for z in zonas):
+                multa = True
+            if zonas:
+                # La zona de destino registrada es la primera que contiene el punto.
+                zona_destino_id = zonas[0].get("id")
+        except IntegrationError as exc:
+            logger.warning(
+                "No se pudo verificar la zona de destino.",
+                extra={"incidencia": "zona_no_verificada", "codigo": exc.codigo},
+            )
+            advertencias.append("zona_no_verificada")
+
+        # 4. Calcular minutos (techo: se cobra el minuto empezado) y batería estimada.
+        minutos = self._calcular_minutos(inicio_en)
+        bateria_estimada = self._bateria_estimada(viaje, vehiculo_id, minutos)
+
+        # 5. Persistir el cierre en el CRUD (transición atómica iniciado -> finalizado).
+        #    A partir de aquí, un fallo NO revierte el viaje: se reporta.
+        fin_en = datetime.now(timezone.utc).isoformat()
+        destino = {"type": "Point", "coordinates": [lng, lat]}
+        viaje_finalizado = self._consultar_dependencia(
+            lambda _: self.viajes.finalizar_viaje(
+                viaje_id,
+                fin_en=fin_en,
+                destino=destino,
+                minutos=minutos,
+                zona_destino_id=zona_destino_id,
+            ),
+            viaje_id,
+            codigo_404="viaje_no_encontrado",
+            mensaje_404="El viaje no existe.",
+            codigo_409="viaje_no_finalizable",
+            mensaje_409="El viaje ya fue finalizado.",
+        )
+
+        # 6. Liberar el vehículo en Flota (fallo parcial -> advertencia, no revierte).
+        if vehiculo_id:
+            try:
+                kwargs: dict[str, Any] = {"bateria_pct": bateria_estimada}
+                # No enviar ubicación fuera de Bogotá: el CRUD de Flota la rechaza (400).
+                if dentro_de_bogota:
+                    kwargs["ubicacion"] = destino
+                self.flota.cambiar_estado(vehiculo_id, "disponible", **kwargs)
+            except IntegrationError as exc:
+                logger.error(
+                    "No se pudo liberar el vehículo tras finalizar el viaje.",
+                    extra={
+                        "incidencia": "liberacion_vehiculo_pendiente",
+                        "vehiculo_id": vehiculo_id,
+                        "codigo": exc.codigo,
+                    },
+                )
+                advertencias.append("liberacion_vehiculo_pendiente")
+
+        # 7. Disparar la liquidación en Cuentas (fallo parcial -> pendiente).
+        liquidacion: dict[str, Any] = {}
+        liquidacion_estado = "completada"
         try:
             liquidacion = self.cuentas.liquidar(viaje_id)
-        except IntegrationError:
-            advertencia = "liquidacion_pendiente"
+        except IntegrationError as exc:
+            logger.error(
+                "La liquidación quedó pendiente tras finalizar el viaje.",
+                extra={"incidencia": "liquidacion_pendiente", "codigo": exc.codigo},
+            )
+            liquidacion_estado = "pendiente"
+            advertencias.append("liquidacion_pendiente")
 
+        # 8. Respuesta que diferencia viaje, actualización de Flota y liquidación.
         return {
-            "viaje_id": viaje_id,
-            "liquidacion": liquidacion,
-            "advertencia": advertencia,
+            "viaje": viaje_finalizado,
+            "multa": multa,
+            "minutos": minutos,
+            "flota": {
+                "vehiculoId": vehiculo_id,
+                "estado": "disponible",
+                "bateriaPct": bateria_estimada,
+            },
+            "liquidacion": {"estado": liquidacion_estado, "detalle": liquidacion},
+            "advertencias": advertencias,
         }
+
+    # ----------------------------------------------------------------------
+    # Cálculos de negocio del cierre.
+    # ----------------------------------------------------------------------
+
+    @staticmethod
+    def _parsear_fecha(valor: Any) -> datetime:
+        if isinstance(valor, datetime):
+            dt = valor
+        elif isinstance(valor, str):
+            try:
+                dt = datetime.fromisoformat(valor.replace("Z", "+00:00"))
+            except ValueError:
+                ViajeService._respuesta_dependencia_invalida("CRUD de viajes")
+        else:
+            ViajeService._respuesta_dependencia_invalida("CRUD de viajes")
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+
+    @staticmethod
+    def _calcular_minutos(inicio_en: datetime) -> int:
+        """Minutos transcurridos, redondeados hacia arriba (minuto empezado se cobra)."""
+        from math import ceil
+
+        ahora = datetime.now(timezone.utc)
+        segundos = (ahora - inicio_en).total_seconds()
+        if segundos <= 0:
+            return 0
+        return int(ceil(segundos / 60.0))
+
+    @staticmethod
+    def _bateria_estimada(
+        viaje: dict[str, Any],
+        vehiculo_id: Optional[str],
+        minutos: int,
+    ) -> int:
+        """bateria_final = bateria_inicial - minutos * consumo, acotada a [0, 100].
+
+        Si no se conoce la batería inicial del viaje, se asume el consumo sobre 100
+        como estimación conservadora. Devuelve un entero (lo que Flota espera).
+        """
+        inicial = viaje.get("bateriaPct")
+        if not isinstance(inicial, Real) or isinstance(inicial, bool):
+            inicial = 100.0
+        estimada = float(inicial) - minutos * settings.consumo_bateria_por_minuto
+        estimada = max(0.0, min(100.0, estimada))
+        return int(estimada)
 
     @staticmethod
     def _validar_billetera(
@@ -254,12 +419,16 @@ class ViajeService:
         *,
         codigo_404: str,
         mensaje_404: str,
+        codigo_409: Optional[str] = None,
+        mensaje_409: Optional[str] = None,
     ) -> dict[str, Any]:
         try:
             return operacion(identificador)
         except IntegrationError as exc:
             if exc.status == 404:
                 self._error(404, codigo_404, mensaje_404)
+            if exc.status == 409 and codigo_409 is not None:
+                self._error(409, codigo_409, mensaje_409 or "Conflicto.")
             self._dependencia_no_disponible(exc)
 
     def _compensar_reserva(self, vehiculo_id: str, causa: Exception) -> None:

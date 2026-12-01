@@ -99,9 +99,18 @@ async def manejar_error_validacion(
     campos_no_permitidos = []
 
     if request.method == "PATCH" and isinstance(error.body, dict):
-        campos_no_permitidos = sorted(
-            set(error.body) - {"observacion"}
-        )
+        # Campos admitidos por PATCH /viajes/{id}: observación (edición
+        # administrativa) y los de finalización (Issue #8). Deben coincidir con
+        # el schema ActualizarViaje.
+        campos_permitidos = {
+            "observacion",
+            "estado",
+            "finEn",
+            "destino",
+            "minutos",
+            "zonaDestinoId",
+        }
+        campos_no_permitidos = sorted(set(error.body) - campos_permitidos)
 
     if campos_no_permitidos:
         codigo = "campo_no_modificable"

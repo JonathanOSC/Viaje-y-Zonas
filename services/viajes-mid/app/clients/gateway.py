@@ -113,7 +113,7 @@ class ViajesClient(BaseGatewayClient):
         inicio_en: str,
         origen: dict[str, Any],
     ) -> dict[str, Any]:
-        """POST /viajes (scope viajes:escribir, ruta interna del MID)."""
+        """POST /viajes (scope viajes:escribir)."""
         return self.request(
             "POST",
             "/viajes",
@@ -123,6 +123,45 @@ class ViajesClient(BaseGatewayClient):
                 "inicioEn": inicio_en,
                 "origen": origen,
             },
+        )
+
+    def obtener_viaje(self, viaje_id: str) -> dict[str, Any]:
+        """GET /viajes/{viaje_id} (scope viajes:leer)."""
+        return self.request("GET", f"/viajes/{quote(str(viaje_id), safe='')}")
+
+    def finalizar_viaje(
+        self,
+        viaje_id: str,
+        *,
+        fin_en: str,
+        destino: dict[str, Any],
+        minutos: int,
+        zona_destino_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """PATCH /viajes/{viaje_id} en modo finalización (scope viajes:escribir).
+
+        El gateway expone una única ruta `PATCH /viajes/{id}` hacia el CRUD; la
+        finalización se distingue por el cuerpo (`estado = "finalizado"`).
+        """
+        cuerpo: dict[str, Any] = {
+            "estado": "finalizado",
+            "finEn": fin_en,
+            "destino": destino,
+            "minutos": minutos,
+        }
+        if zona_destino_id is not None:
+            cuerpo["zonaDestinoId"] = zona_destino_id
+        return self.request(
+            "PATCH", f"/viajes/{quote(str(viaje_id), safe='')}", json=cuerpo
+        )
+
+    def verificar_zona(self, lat: float, lng: float) -> dict[str, Any]:
+        """GET /viajes/zonas/verificar?lat&lng (scope zonas:leer).
+
+        Devuelve `{ "permitida": bool, "zonas": [{id, nombre, tipo}] }`.
+        """
+        return self.request(
+            "GET", "/viajes/zonas/verificar", params={"lat": lat, "lng": lng}
         )
 
 

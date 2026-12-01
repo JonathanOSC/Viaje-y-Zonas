@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     tarifa_por_minuto: int = 350
     recargo_zona_pct: int = 20
     descuento_primer_viaje_pct: int = 50
+    # Consumo de batería estimado por minuto de viaje (regla de la guía del clúster:
+    # bateria_final = bateria - minutos * 0.5), acotado a [0, 100].
+    consumo_bateria_por_minuto: float = 0.5
 
     # --------------------------------------------------------
     # API GATEWAY - OAUTH2 CLIENT CREDENTIALS
@@ -62,10 +65,14 @@ class Settings(BaseSettings):
     gateway_client_secret: str = "replace-me"
     gateway_token_url: str = "https://gateway.example.test/token"
 
-    # Alcances solicitados al Gateway
+    # Alcances solicitados al Gateway.
+    # NOTA: 'viajes:leer' y 'zonas:leer' deben estar concedidos a la cuenta
+    # 'mid-viajes' en clientes.catalogo.json del gateway; si no, el token da
+    # 400 invalid_scope. Coordinar con el líder del gateway.
     token_scope: str = (
         "usuarios:leer billetera:escribir "
-        "vehiculos:leer vehiculos:escribir viajes:escribir"
+        "vehiculos:leer vehiculos:escribir "
+        "viajes:leer viajes:escribir zonas:leer"
     )
 
     # Renovación anticipada del token
@@ -76,7 +83,9 @@ class Settings(BaseSettings):
     scope_liquidar: str = "billetera:escribir"
     scope_vehiculo_leer: str = "vehiculos:leer"
     scope_vehiculo_escribir: str = "vehiculos:escribir"
+    scope_viaje_leer: str = "viajes:leer"
     scope_viaje_escribir: str = "viajes:escribir"
+    scope_zona_leer: str = "zonas:leer"
 
     # --------------------------------------------------------
     # TRANSPORTE HTTP

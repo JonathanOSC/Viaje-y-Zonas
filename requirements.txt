@@ -2,11 +2,11 @@ fastapi==0.111.0
 uvicorn[standard]==0.30.6
 
 # Base de datos
-# La geometría se maneja con SQL crudo de PostGIS (ST_*), no con ORM geoespacial,
-# por eso no se incluye GeoAlchemy2.
+# GeoAlchemy2 lo usan los modelos del CRUD de viajes/zonas (WKTElement, Geometry).
 psycopg[binary]==3.2.3
 SQLAlchemy==2.0.29
 alembic==1.13.1
+GeoAlchemy2==0.17.1
 
 # Configuración y validaciones
 python-dotenv==1.0.1
