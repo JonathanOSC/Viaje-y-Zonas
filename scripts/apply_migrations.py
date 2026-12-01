@@ -22,7 +22,12 @@ try:
 except Exception:
     pass
 
-ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
+ALEMBIC_INI = (
+    Path(__file__).resolve().parent.parent
+    / "services"
+    / "viajes-crud"
+    / "alembic.ini"
+)
 
 
 def main() -> int:

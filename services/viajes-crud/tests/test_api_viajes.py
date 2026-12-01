@@ -8,6 +8,8 @@ from app.main import app
 GATEWAY_SECRET = "test-gateway-secret"
 HEADERS = {"X-Gateway-Secret": GATEWAY_SECRET}
 
+pytestmark = pytest.mark.db
+
 
 @pytest.fixture
 def client(engine, monkeypatch):
@@ -41,14 +43,14 @@ def test_health_es_publico(client):
     respuesta = client.get("/health")
     assert respuesta.status_code == 200
     assert respuesta.json()["status"] == "UP"
-    assert respuesta.json()["service"] == "viajes-y-zonas-crud"
+    assert respuesta.json()["service"] == "viajes-zonas-crud"
 
 
 def test_ready_consulta_la_persistencia(client):
     respuesta = client.get("/ready")
     assert respuesta.status_code == 200
     assert respuesta.json()["status"] == "READY"
-    assert respuesta.json()["dependencies"] == {"database": "UP"}
+    assert respuesta.json()["dependencies"] == {"postgres": "UP"}
 
 
 def test_rutas_de_viajes_exigen_secreto_del_gateway(client):
@@ -197,12 +199,25 @@ def test_patch_rechaza_campos_protegidos_con_codigo_especifico(client):
     respuesta = client.patch(
         f"/viajes/{viaje['id']}",
         headers=HEADERS,
-        json={"estado": "finalizado"},
+        json={"usuarioId": "usr-b"},
     )
 
     assert respuesta.status_code == 400
     assert respuesta.json()["codigo"] == "campo_no_modificable"
-    assert respuesta.json()["detalle"]["campos"] == ["estado"]
+    assert respuesta.json()["detalle"]["campos"] == ["usuarioId"]
+
+
+def test_patch_estado_finalizado_sin_datos_de_cierre_es_invalido(client):
+    viaje = crear_viaje(client, "usr-a", "veh-a", "2026-11-10T12:00:00Z").json()
+
+    respuesta = client.patch(
+        f"/viajes/{viaje['id']}",
+        headers=HEADERS,
+        json={"estado": "finalizado"},
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["codigo"] == "solicitud_invalida"
 
 
 def test_patch_viaje_inexistente_devuelve_404(client):

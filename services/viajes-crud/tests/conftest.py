@@ -14,7 +14,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 
-RAIZ = Path(__file__).resolve().parents[3]
+SERVICIO = Path(__file__).resolve().parents[1]
 URL_PRUEBAS = os.environ.get("TEST_DATABASE_URL")
 
 _LIMPIEZA_TOTAL = [
@@ -28,8 +28,8 @@ _LIMPIEZA_TOTAL = [
 
 
 def configuracion_alembic() -> Config:
-    config = Config(str(RAIZ / "alembic.ini"))
-    config.set_main_option("script_location", str(RAIZ / "alembic"))
+    config = Config(str(SERVICIO / "alembic.ini"))
+    config.set_main_option("script_location", str(SERVICIO / "alembic"))
 
     if URL_PRUEBAS:
         config.set_main_option("sqlalchemy.url", URL_PRUEBAS)

@@ -101,7 +101,7 @@ def test_las_tablas_son_solo_las_propias(engine):
             )
         }
     # spatial_ref_sys la crea PostGIS. No debe haber usuarios, billeteras ni vehículos.
-    assert tablas - {"spatial_ref_sys"} == {"zonas", "viajes", "schema_migrations"}
+    assert tablas - {"spatial_ref_sys"} == {"zonas", "viajes", "alembic_version"}
 
 
 def test_las_geometrias_declaran_srid_4326_y_tipo(engine):

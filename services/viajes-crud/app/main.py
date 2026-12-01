@@ -96,9 +96,14 @@ async def manejar_error_validacion(
     request: Request,
     error: RequestValidationError,
 ) -> JSONResponse:
+    errores_validacion = error.errors()
     campos_no_permitidos = []
 
-    if request.method == "PATCH" and isinstance(error.body, dict):
+    if (
+        request.method == "PATCH"
+        and request.url.path.startswith("/viajes/")
+        and isinstance(error.body, dict)
+    ):
         # Campos admitidos por PATCH /viajes/{id}: observación (edición
         # administrativa) y los de finalización (Issue #8). Deben coincidir con
         # el schema ActualizarViaje.
@@ -121,15 +126,19 @@ async def manejar_error_validacion(
             "campos": campos_no_permitidos
         }
     else:
-        codigo = (
-            "datos_invalidos"
-            if request.method == "POST" and request.url.path == "/viajes"
-            else "parametros_invalidos"
-        )
+        if request.method == "POST" and request.url.path == "/viajes":
+            codigo = "datos_invalidos"
+        elif any(
+            item["loc"] and item["loc"][0] == "body"
+            for item in errores_validacion
+        ):
+            codigo = "solicitud_invalida"
+        else:
+            codigo = "parametros_invalidos"
         mensaje = "Los datos enviados no cumplen las reglas de validación."
         detalle = {}
 
-        for item in error.errors():
+        for item in errores_validacion:
             ubicacion = ".".join(
                 str(segmento)
                 for segmento in item["loc"]
