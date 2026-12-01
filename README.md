@@ -168,7 +168,7 @@ pytest
 
 Las pruebas HTTP y de validación funcionan sin PostgreSQL. Las pruebas de persistencia y geocercas requieren que `TEST_DATABASE_URL` apunte a una base de datos dedicada con PostGIS.
 
-Estas pruebas consultan el esquema de `alembic/` ubicado en la raíz del repositorio y lo reinicializan antes de ejecutarse.
+Estas pruebas reinicializan el esquema definido en `services/viajes-crud/alembic/`, igual que el servicio CRUD.
 
 Las pruebas del MID simulan Cuentas, Flota, Gateway y el CRUD; no requieren
 credenciales ni servicios remotos:

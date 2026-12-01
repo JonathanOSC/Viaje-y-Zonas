@@ -277,7 +277,12 @@ def test_validacion_de_agente_y_configuracion_de_usuario_agent():
         )
 
 
-def test_url_base_debe_provenir_de_configuracion_externa():
+def test_url_base_debe_provenir_de_configuracion_externa(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("NOMINATIM_BASE_URL", raising=False)
+    monkeypatch.delenv("nominatim_base_url", raising=False)
+
     with pytest.raises(ValueError, match="nominatim_base_url"):
         Settings(_env_file=None)
 
@@ -314,6 +319,9 @@ def test_archivo_env_fallback_selecciona_env_o_env_example(
     monkeypatch: pytest.MonkeyPatch,
 ):
     env_files = Settings.model_config["env_file"]
+    if not env_files:
+        pytest.skip("La imagen del MID recibe la configuración por entorno, sin archivos .env.")
+
     repository_root = env_files[0].parent
     env_file = repository_root / ".env"
     env_example = repository_root / ".env.example"

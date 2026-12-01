@@ -176,6 +176,19 @@ def test_tipo_invalido_y_errores_http_tienen_formato_comun(api_client: TestClien
     assert missing.json()["codigo"] == "zona_no_encontrada"
 
 
+def test_campos_invalidos_en_patch_zona_son_errores_de_solicitud(
+    api_client: TestClient,
+):
+    creada = crear_zona(api_client)
+    response = api_client.patch(
+        f"/zonas/{creada['id']}",
+        json={"tipo": "peligrosa"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["codigo"] == "solicitud_invalida"
+
+
 def test_endpoints_de_zonas_exigen_la_clave_interna_del_gateway(monkeypatch):
     monkeypatch.setenv("GATEWAY_SECRET", "clave-de-prueba")
     app.dependency_overrides[get_zona_service] = lambda: ServicioEnMemoria()
@@ -321,10 +334,11 @@ def test_geojson_invalido_es_rechazado_con_error_comun(
     response = api_client.post("/zonas", json={**zona(), "poligono": geometry})
     assert response.status_code == 400
     assert set(response.json()) == {"codigo", "mensaje", "detalle"}
+    assert response.json()["codigo"] == "solicitud_invalida"
     if fragment:
         assert fragment.lower() in response.json()["mensaje"].lower() or any(
-            fragment.lower() in error["mensaje"].lower()
-            for error in response.json()["detalle"]["errores"]
+            fragment.lower() in mensaje.lower()
+            for mensaje in response.json()["detalle"].values()
         )
 
 
@@ -356,6 +370,8 @@ def test_verificacion_valida_rangos_y_obligatoriedad(
     assert response.status_code == status_code
     if status_code == 200:
         assert set(response.json()) == {"permitida", "zonas"}
+    else:
+        assert response.json()["codigo"] == "parametros_invalidos"
 
 
 def test_verificacion_considera_recargo_parqueo_y_bordes_sin_prohibir(
