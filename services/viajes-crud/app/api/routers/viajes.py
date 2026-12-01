@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_db, require_gateway_secret
 from app.repositories.viaje_repository import ViajeRepository
 from app.schemas.viaje import (
-    ActualizarObservacion,
+    ActualizarViaje,
     CrearViaje,
     EstadoViaje,
     ListaViajesResponse,
@@ -70,9 +70,17 @@ def crear_viaje(
 
 
 @router.patch("/{viaje_id}", response_model=ViajeResponse)
-def actualizar_observacion(
+def actualizar_viaje(
     viaje_id: Annotated[int, Path(ge=1)],
-    datos: ActualizarObservacion,
+    datos: ActualizarViaje,
     service: Annotated[ViajeService, Depends(get_service)],
 ) -> dict:
-    return service.actualizar_observacion(viaje_id, datos.observacion)
+    """Actualiza un viaje.
+
+    Dos modos según el cuerpo (el gateway expone esta única ruta `PATCH /viajes/{id}`):
+    - Observación administrativa: `{ "observacion": "..." }`.
+    - Finalización (la dispara el MID): `{ "estado": "finalizado", "finEn", "destino",
+      "minutos", "zonaDestinoId"? }`. La transición `iniciado -> finalizado` es atómica:
+      404 si no existe, 409 si no estaba `iniciado` (evita doble cierre).
+    """
+    return service.actualizar(viaje_id, datos)

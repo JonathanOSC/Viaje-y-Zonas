@@ -368,17 +368,7 @@ def test_fallo_de_compensacion_registra_incidencia(caplog):
     assert flota.vehiculo["estado"] == "en_viaje"
 
 
-def test_finalizar_viaje_liquida_ok():
-    service = _service(cuentas=CuentasFake(liquidacion={"total": 1350}))
-    respuesta = service.finalizar_viaje("via-1", 4.711, -74.072)
-    assert respuesta["liquidacion"] == {"total": 1350}
-    assert respuesta["advertencia"] is None
-
-
-def test_finalizar_viaje_degrada_si_cuentas_falla():
-    cuentas = CuentasFake(
-        liquidar_error=IntegrationError("servicio_no_disponible", "x", status=503)
-    )
-    respuesta = _service(cuentas=cuentas).finalizar_viaje("via-1", 4.711, -74.072)
-    assert respuesta["advertencia"] == "liquidacion_pendiente"
-    assert respuesta["liquidacion"] == {}
+# Nota (Issue #8): las pruebas de finalización que había aquí (placeholder que
+# solo liquidaba) se reemplazaron por la orquestación completa en
+# test_finalizar_viaje_service.py, que cubre persistencia del cierre, zona,
+# localidad, batería y fallos parciales.

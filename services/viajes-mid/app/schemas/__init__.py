@@ -61,9 +61,14 @@ class FinalizarViajeRequest(BaseModel):
 
 
 class FinalizarViajeResponse(BaseModel):
-    viaje_id: str
+    """Respuesta de finalizar: diferencia viaje, Flota y liquidación (Issue #8)."""
+
+    viaje: dict
+    multa: bool = False
+    minutos: int
+    flota: dict = {}
     liquidacion: dict = {}
-    advertencia: Optional[str] = None
+    advertencias: list[str] = []
 
 
 __all__ = [

@@ -164,3 +164,64 @@ class ViajeRepository:
             return None
         self.session.commit()
         return self.obtener(viaje_id)
+
+    def finalizar(
+        self,
+        viaje_id: int,
+        *,
+        fin_en: datetime,
+        destino_lng: float,
+        destino_lat: float,
+        minutos: int,
+        zona_destino_id: str | None,
+    ) -> dict[str, Any]:
+        """Cierra un viaje con una transición atómica `iniciado -> finalizado`.
+
+        El `WHERE ... AND estado = 'iniciado'` hace la operación idempotente
+        frente a cierres concurrentes: solo la primera petición afecta filas.
+        Distingue 404 (no existe) de 409 (no estaba iniciado) consultando el
+        estado actual cuando el UPDATE no cambia nada.
+        """
+        try:
+            resultado = self.session.execute(
+                update(Viaje)
+                .where(Viaje.id == viaje_id, Viaje.estado == "iniciado")
+                .values(
+                    estado="finalizado",
+                    fin_en=fin_en,
+                    destino=WKTElement(
+                        f"POINT({destino_lng} {destino_lat})", srid=4326
+                    ),
+                    minutos=minutos,
+                    zona_destino_id=zona_destino_id,
+                )
+            )
+        except OperationalError as error:
+            self.session.rollback()
+            raise ApiError(
+                503,
+                "servicio_no_disponible",
+                "La persistencia de viajes no está disponible.",
+                {"database": "DOWN"},
+            ) from error
+
+        if resultado.rowcount == 0:
+            # No se actualizó: o no existe, o no estaba 'iniciado'.
+            self.session.rollback()
+            actual = self.obtener(viaje_id)
+            if actual is None:
+                raise ApiError(
+                    404,
+                    "viaje_no_encontrado",
+                    "No existe un viaje con el identificador indicado.",
+                    {"id": viaje_id},
+                )
+            raise ApiError(
+                409,
+                "viaje_no_finalizable",
+                "El viaje no está en estado 'iniciado'.",
+                {"id": viaje_id, "estadoActual": actual["estado"]},
+            )
+
+        self.session.commit()
+        return self.obtener(viaje_id)
