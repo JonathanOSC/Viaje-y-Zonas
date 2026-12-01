@@ -180,6 +180,22 @@ python -m pytest -q
 Pop-Location
 ```
 
+Para ejecutar únicamente el flujo E2E simulado (desde la raíz del repositorio):
+
+```powershell
+Push-Location services\viajes-mid
+python -m pytest tests\test_flujo_e2e_simulado.py -q
+Pop-Location
+```
+
+También se puede correr en Docker, sin arrancar CRUD ni depender de credenciales
+productivas. Desde la raíz, reconstruye la imagen para incluir las pruebas actuales:
+
+```powershell
+docker compose build mid
+docker compose run --rm --no-deps mid pytest tests/test_flujo_e2e_simulado.py -q
+```
+
 Para probar el flujo contra servicios reales, ejecuta el MID en
 `http://localhost:8101` y configura credenciales OAuth2 válidas, los servicios
 de Cuentas/Flota y el Gateway. El MID también necesita el scope
