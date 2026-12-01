@@ -329,3 +329,55 @@ La sustentación requiere que cada integrante pueda explicar y modificar los com
 La integración se mantiene aislada en `services/viajes-mid/app/integrations/` y aún no añade una ruta pública: el contrato `docs/openapi-mid.yaml` no define un endpoint de geocodificación.
 
 Con las dependencias instaladas, ejecutar `python -m pytest -q` desde `services/viajes-mid`. Las pruebas usan `httpx.MockTransport` y no requieren acceso a internet.
+
+## Integración y despliegue continuo (CI/CD)
+
+Pipelines en `.github/workflows/` con GitHub Actions. Por regla del proyecto,
+ningún workflow usa el evento `push`.
+
+### `ci.yml` — al abrir, sincronizar o reabrir un Pull Request
+
+Cuatro verificaciones que deben pasar para poder fusionar (activar "required
+status checks" en la protección de `develop` y `main`):
+
+- **test-crud**: pruebas del CRUD contra un PostgreSQL + PostGIS efímero (service
+  container), con `TEST_DATABASE_URL`.
+- **test-mid**: pruebas del MID sin red (adaptadores simulados con `httpx.MockTransport`).
+- **lint**: Ruff sobre `services/` y validación de los contratos OpenAPI
+  (`docs/openapi-crud.yaml`, `docs/openapi-mid.yaml`) con Redocly.
+- **build**: construcción de las imágenes Docker de CRUD y MID (no publica).
+
+### `deploy.yml` — al fusionar un PR a `main`
+
+Se dispara con `pull_request` cerrado y `merged == true`. Publica las imágenes en
+**Azure Container Registry (ACR)**, despliega cada servicio en **Azure Container
+Apps (ACA)** y ejecuta una prueba de humo (`/health` = 200) de CRUD y MID.
+
+**Plataforma:** ACA + ACR + Azure Database for PostgreSQL, según el diagrama de
+arquitectura del clúster. Se despliega un servicio por API (CRUD y MID por
+separado), cada uno con su imagen y su ruta en el gateway. Direcciones por el
+FQDN estable que entrega ACA, no por IP.
+
+**Estado:** `ci.yml` está operativo. `deploy.yml` queda listo pero **pendiente de
+crear la infraestructura en Azure** (ACR, entorno y Container Apps, PostgreSQL) y
+de cargar los GitHub Secrets documentados en el encabezado de `deploy.yml`
+(`AZURE_CREDENTIALS`, `ACR_*`, `AZURE_RESOURCE_GROUP`, `ACA_APP_*`, URLs y
+secretos del gateway). Hasta entonces, el despliegue y el smoke test no tienen
+destino real.
+
+### Ejecución local de las verificaciones
+
+```bash
+# Lint de código
+pip install ruff && ruff check services
+
+# Pruebas del MID (sin red)
+cd services/viajes-mid && python -m pytest -q
+
+# Pruebas del CRUD (requieren PostgreSQL + PostGIS y TEST_DATABASE_URL)
+cd services/viajes-crud && python -m pytest -q
+
+# Construcción de imágenes
+docker build -f services/viajes-crud/Dockerfile -t viajes-crud:local .
+docker build -f services/viajes-mid/Dockerfile  -t viajes-mid:local  .
+```

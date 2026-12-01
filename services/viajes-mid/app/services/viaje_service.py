@@ -15,7 +15,6 @@ from pydantic import ValidationError
 from clients.gateway import (
     CuentasClient,
     FlotaClient,
-    GatewayAuth,
     ViajesClient,
     crear_clientes,
 )

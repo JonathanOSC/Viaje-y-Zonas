@@ -111,7 +111,6 @@ def test_token_bearer_se_envia_y_no_se_filtra_el_secreto():
 
 
 def test_token_fallido_se_traduce_sin_filtrar_cuerpo():
-    sim = GatewaySimulado()
     transport = httpx.MockTransport(
         lambda r: httpx.Response(401, json={"error": "invalid_client", "secreto": "x"})
     )

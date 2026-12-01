@@ -1,0 +1,119 @@
+# CI de Pull Request — Viajes y zonas (Issue #12).
+#
+# Regla del proyecto: NO se usa el evento `push`. Este workflow corre al abrir,
+# sincronizar o reabrir un PR. Si algo falla, el PR no se puede fusionar
+# (activar "required status checks" en la protección de rama de develop/main).
+name: CI (Pull Request)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# Permiso mínimo: solo lectura del contenido del repo.
+permissions:
+  contents: read
+
+jobs:
+  # -----------------------------------------------------------------------
+  # Pruebas del CRUD: requieren PostgreSQL + PostGIS (BD dedicada de prueba).
+  # -----------------------------------------------------------------------
+  test-crud:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:15-3.3
+        env:
+          POSTGRES_DB: viajes_zonas_test
+          POSTGRES_USER: viajes_zonas
+          POSTGRES_PASSWORD: viajes_zonas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U viajes_zonas -d viajes_zonas_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://viajes_zonas:viajes_zonas_test@localhost:5432/viajes_zonas_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Pruebas del CRUD
+        working-directory: services/viajes-crud
+        run: python -m pytest tests -q
+
+  # -----------------------------------------------------------------------
+  # Pruebas del MID: sin red (adaptadores simulados con httpx.MockTransport).
+  # -----------------------------------------------------------------------
+  test-mid:
+    runs-on: ubuntu-latest
+    env:
+      # El Settings del MID exige estas variables para arrancar (Issue #9).
+      NOMINATIM_BASE_URL: https://nominatim.openstreetmap.org
+      NOMINATIM_USER_AGENT: "Viajes-y-Zonas-MID/ci (contact: ci@example.test)"
+      NOMINATIM_REVERSE_PATH: /reverse
+      NOMINATIM_TIMEOUT_SECONDS: "3"
+      NOMINATIM_MAX_RETRIES: "2"
+      NOMINATIM_RETRY_BACKOFF_SECONDS: "0.25"
+      NOMINATIM_MIN_INTERVAL_SECONDS: "1"
+      NOMINATIM_CACHE_TTL_SECONDS: "86400"
+      NOMINATIM_CACHE_MAX_ENTRIES: "500"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r services/viajes-mid/requirements.txt
+      - name: Pruebas del MID
+        working-directory: services/viajes-mid
+        run: python -m pytest tests -q
+
+  # -----------------------------------------------------------------------
+  # Linter de código (Ruff) y de los contratos OpenAPI.
+  # -----------------------------------------------------------------------
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Linter de código (Ruff)
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff
+          ruff check services
+      - name: Validar contratos OpenAPI
+        run: |
+          npm install -g @redocly/cli
+          redocly lint docs/openapi-crud.yaml docs/openapi-mid.yaml
+
+  # -----------------------------------------------------------------------
+  # Construcción de las imágenes Docker (gate de merge; no publica).
+  # -----------------------------------------------------------------------
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build imagen CRUD
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/viajes-crud/Dockerfile
+          push: false
+          tags: viajes-crud:ci
+      - name: Build imagen MID
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/viajes-mid/Dockerfile
+          push: false
+          tags: viajes-mid:ci
