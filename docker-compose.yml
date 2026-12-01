@@ -23,7 +23,7 @@ services:
       - viajes_zonas_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-viajes_zonas} -d ${POSTGRES_DB:-viajes_zonas}"]
-      interval: 5s
+      interval: 60s
       timeout: 5s
       retries: 10
       # Evita marcar healthy durante el initdb del primer arranque (reinicia el listener).
@@ -49,7 +49,12 @@ services:
       - |
         python - <<'PY'
         import os, time, psycopg
-        url = os.environ["DATABASE_URL"].replace("postgresql+psycopg", "postgresql")
+        
+        url = os.environ["DATABASE_URL"]
+
+        url = url.replace("postgresql+psycopg2://", "postgresql://")
+        url = url.replace("postgresql+psycopg://", "postgresql://")
+
         for i in range(30):
             try:
                 psycopg.connect(url, connect_timeout=3).close()
@@ -82,7 +87,7 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8100/health || exit 1"]
-      interval: 10s
+      interval: 60s
       timeout: 5s
       retries: 5
       start_period: 15s
@@ -118,7 +123,7 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8101/health || exit 1"]
-      interval: 10s
+      interval: 60s
       timeout: 5s
       retries: 5
       start_period: 10s
