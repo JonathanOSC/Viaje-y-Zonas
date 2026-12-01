@@ -1,0 +1,17 @@
+# Configuración de Ruff para el linter del CI (Issue #12).
+target-version = "py312"
+line-length = 100
+
+[lint]
+# Conjunto conservador para no romper el CI por estilo preexistente del equipo:
+# errores reales de pyflakes (imports/variables sin usar, nombres indefinidos) y
+# errores de sintaxis de pycodestyle. El estilo fino (orden de imports, etc.)
+# se puede endurecer más adelante con acuerdo del equipo.
+select = ["F", "E9"]
+
+[lint.per-file-ignores]
+# main.py de cada servicio ajusta sys.path antes de importar (estructura del
+# proyecto con imports absolutos desde app/), por eso el import no va al tope.
+"**/main.py" = ["E402"]
+# Los __init__ reexportan símbolos a propósito.
+"**/__init__.py" = ["F401"]
