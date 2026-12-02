@@ -25,6 +25,7 @@ from core.config import settings
 __all__ = [
     "GatewayAuth",
     "CuentasClient",
+    "CuentasMidClient",
     "FlotaClient",
     "ViajesClient",
     "crear_clientes",
@@ -43,8 +44,35 @@ class CuentasClient(BaseGatewayClient):
             "GET", f"/usuarios/{quote(usuario_id, safe='')}/billetera"
         )
 
+    def listar_liquidaciones(self, usuario_id: str) -> Any:
+        """GET /cuentas/usuarios/{usuarioId}/liquidaciones."""
+        return self.request(
+            "GET",
+            f"/usuarios/{quote(usuario_id, safe='')}/liquidaciones",
+        )
+
+    def crear_liquidacion(
+        self,
+        usuario_id: str,
+        viaje_id: str,
+    ) -> dict[str, Any]:
+        """POST /cuentas/liquidaciones, creando la pendiente asociada al viaje."""
+        return self.request(
+            "POST",
+            "/liquidaciones",
+            json={"cedula": usuario_id, "referencia": viaje_id},
+            reintentar_transitorios=False,
+        )
+
+
+class CuentasMidClient(BaseGatewayClient):
+    """MID de liquidaciones de Cuentas, prefijo `/liquidacion`."""
+
+    def __init__(self, client: httpx.Client, auth: GatewayAuth):
+        super().__init__(client, auth, settings.cuentas_mid_url)
+
     def liquidar(self, viaje_id: str) -> dict[str, Any]:
-        """POST /cuentas/liquidaciones (scope billetera:escribir).
+        """POST /liquidacion/liquidaciones (scope billetera:escribir).
 
         Dispara la liquidacion del viaje en el MID de Cuentas. La `referencia`
         natural es el `viajeId`, para que reintentar no cobre dos veces.

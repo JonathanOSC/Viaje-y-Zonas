@@ -55,7 +55,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Saldo insuficiente, batería insuficiente o vehículo no disponible
+          description: Saldo insuficiente, liquidación pendiente, batería insuficiente o vehículo no disponible
           content:
             application/json:
               schema:
@@ -67,7 +67,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Cuentas, Flota o Gateway no disponible
+          description: Cuentas, Flota o Gateway no disponible; si falla la creación de la liquidación, detalle incluye el viajeId persistido
           content:
             application/json:
               schema:

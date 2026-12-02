@@ -100,6 +100,7 @@ class Settings(BaseSettings):
     # --------------------------------------------------------
 
     cuentas_url: str = "https://gateway.example.test/cuentas"
+    cuentas_mid_url: str = "https://gateway.example.test/liquidacion"
     flota_url: str = "https://gateway.example.test/flota"
 
     @property

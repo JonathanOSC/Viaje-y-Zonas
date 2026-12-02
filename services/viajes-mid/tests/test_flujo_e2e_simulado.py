@@ -15,7 +15,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.routers.viajes import get_service
-from clients.gateway import CuentasClient, FlotaClient, GatewayAuth, ViajesClient
+from clients.gateway import (
+    CuentasClient,
+    CuentasMidClient,
+    FlotaClient,
+    GatewayAuth,
+    ViajesClient,
+)
 from main import app
 import services.viaje_service as viaje_service_module
 from services.viaje_service import ViajeService
@@ -51,6 +57,7 @@ class GatewaySimulado:
         self.llamadas: list[tuple[str, str]] = []
         self.cambios_estado: list[dict[str, Any]] = []
         self.liquidaciones: list[dict[str, Any]] = []
+        self.liquidaciones_crud: list[dict[str, Any]] = []
 
     @staticmethod
     def _json(request: httpx.Request) -> dict[str, Any]:
@@ -91,6 +98,19 @@ class GatewaySimulado:
                 200,
                 {"cedula": USUARIO_ID, "saldo": 9000, "moneda": "COP"},
             )
+
+        if method == "GET" and path == f"/cuentas/usuarios/{USUARIO_ID}/liquidaciones":
+            return self._respuesta(request, 200, list(self.liquidaciones_crud))
+
+        if method == "POST" and path == "/cuentas/liquidaciones":
+            body = self._json(request)
+            creada = {
+                "id": "liq-e2e",
+                **body,
+                "estado": "pendiente",
+            }
+            self.liquidaciones_crud.append(creada)
+            return self._respuesta(request, 201, creada)
 
         if method == "GET" and path == f"/flota/vehiculos/{VEHICULO_ID}":
             return self._respuesta(request, 200, dict(self.vehiculo))
@@ -155,7 +175,7 @@ class GatewaySimulado:
             self.viaje.update(self._json(request))
             return self._respuesta(request, 200, dict(self.viaje))
 
-        if method == "POST" and path == "/cuentas/liquidaciones":
+        if method == "POST" and path == "/liquidacion/liquidaciones":
             body = self._json(request)
             self.liquidaciones.append(body)
             if "liquidacion" in self.fallos:
@@ -187,6 +207,7 @@ def flujo_e2e():
     auth = GatewayAuth(http)
     service = ViajeService(
         cuentas=CuentasClient(http, auth),
+        cuentas_mid=CuentasMidClient(http, auth),
         flota=FlotaClient(http, auth),
         viajes=ViajesClient(http, auth),
     )
