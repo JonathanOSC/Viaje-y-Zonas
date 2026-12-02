@@ -26,6 +26,7 @@ def _config_gateway(monkeypatch):
     monkeypatch.setattr(settings, "gateway_url", "https://gw.test", raising=False)
     monkeypatch.setattr(settings, "gateway_token_url", "https://gw.test/token", raising=False)
     monkeypatch.setattr(settings, "cuentas_url", "https://gw.test/cuentas", raising=False)
+    monkeypatch.setattr(settings, "cuentas_mid_url", "https://gw.test/liquidacion", raising=False)
     monkeypatch.setattr(settings, "flota_url", "https://gw.test/flota", raising=False)
     monkeypatch.setattr(settings, "gateway_client_id", "mid-viajes", raising=False)
     monkeypatch.setattr(settings, "gateway_client_secret", "secreto-prueba", raising=False)

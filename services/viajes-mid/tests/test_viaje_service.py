@@ -17,18 +17,47 @@ ORIGEN = {"type": "Point", "coordinates": [-74.0721, 4.711]}
 
 
 class CuentasFake:
-    def __init__(self, billetera=None, error=None, eventos=None, liquidar_error=None, liquidacion=None):
+    def __init__(
+        self,
+        billetera=None,
+        error=None,
+        eventos=None,
+        liquidar_error=None,
+        liquidacion=None,
+        liquidaciones=None,
+        crear_liquidacion_error=None,
+    ):
         self.billetera = {"cedula": "u1", "saldo": 9000, "moneda": "COP"} if billetera is None else billetera
         self.error = error
         self.eventos = eventos if eventos is not None else []
         self.liquidar_error = liquidar_error
         self.liquidacion = {"total": 1350} if liquidacion is None else liquidacion
+        self.liquidaciones = [] if liquidaciones is None else liquidaciones
+        self.crear_liquidacion_error = crear_liquidacion_error
+        self.liquidaciones_creadas = []
 
     def obtener_billetera(self, usuario_id):
         self.eventos.append(("cuentas", usuario_id))
         if self.error:
             raise self.error
         return self.billetera
+
+    def listar_liquidaciones(self, usuario_id):
+        self.eventos.append(("liquidaciones", usuario_id))
+        return self.liquidaciones
+
+    def crear_liquidacion(self, usuario_id, viaje_id):
+        self.eventos.append(("liquidacion_crear", usuario_id, viaje_id))
+        if self.crear_liquidacion_error:
+            raise self.crear_liquidacion_error
+        liquidacion = {
+            "id": "liq-1",
+            "cedula": usuario_id,
+            "referencia": viaje_id,
+            "estado": "pendiente",
+        }
+        self.liquidaciones_creadas.append(liquidacion)
+        return liquidacion
 
     def liquidar(self, viaje_id):
         if self.liquidar_error:
@@ -114,8 +143,10 @@ class ViajesFake:
 
 
 def _service(cuentas=None, flota=None, viajes=None):
+    cuentas = cuentas or CuentasFake()
     return ViajeService(
-        cuentas=cuentas or CuentasFake(),
+        cuentas=cuentas,
+        cuentas_mid=cuentas,
         flota=flota or FlotaFake(),
         viajes=viajes or ViajesFake(),
     )
@@ -131,16 +162,24 @@ def test_iniciar_viaje_valida_reserva_y_persiste_en_orden():
 
     assert [evento[0] for evento in eventos] == [
         "cuentas",
+        "liquidaciones",
         "flota_consultar",
         "flota_estado",
         "crud_crear",
+        "liquidacion_crear",
     ]
-    assert eventos[2] == ("flota_estado", "v1", "en_viaje")
+    assert eventos[3] == ("flota_estado", "v1", "en_viaje")
     assert respuesta["viaje"]["estado"] == "iniciado"
     assert respuesta["viaje"]["origen"] == ORIGEN
     assert respuesta["vehiculo"] == {"id": "v1", "estado": "en_viaje"}
     assert flota.cambios == [("v1", "en_viaje")]
     assert len(viajes.creados) == 1
+    assert cuentas.liquidaciones_creadas == [{
+        "id": "liq-1",
+        "cedula": "u1",
+        "referencia": "42",
+        "estado": "pendiente",
+    }]
 
 
 def test_saldo_minimo_exactamente_permite_iniciar():
@@ -166,6 +205,50 @@ def test_billetera_de_cuentas_con_formato_real_y_campos_adicionales():
     assert respuesta["viaje"]["usuarioId"] == "1000000002"
 
 
+def test_liquidacion_pendiente_bloquea_inicio_antes_de_consultar_flota():
+    eventos = []
+    cuentas = CuentasFake(
+        eventos=eventos,
+        liquidaciones=[{
+            "id": "liq-1",
+            "cedula": "u1",
+            "referencia": "viaje-anterior",
+            "estado": "pendiente",
+        }],
+    )
+    flota = FlotaFake(eventos=eventos)
+    viajes = ViajesFake(eventos=eventos)
+
+    with pytest.raises(HTTPException) as exc:
+        _service(cuentas, flota, viajes).iniciar_viaje("u1", "v1")
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail["codigo"] == "liquidacion_pendiente"
+    assert [evento[0] for evento in eventos] == ["cuentas", "liquidaciones"]
+    assert not flota.cambios
+    assert not viajes.creados
+
+
+def test_fallo_al_crear_liquidacion_se_expone_despues_de_persistir_viaje():
+    cuentas = CuentasFake(
+        crear_liquidacion_error=IntegrationError(
+            "servicio_no_disponible",
+            "Cuentas no disponible.",
+            status=503,
+        )
+    )
+    flota = FlotaFake()
+    viajes = ViajesFake()
+
+    with pytest.raises(HTTPException) as exc:
+        _service(cuentas, flota, viajes).iniciar_viaje("u1", "v1")
+
+    assert exc.value.status_code == 503
+    assert exc.value.detail["codigo"] == "liquidacion_no_creada"
+    assert exc.value.detail["detalle"]["viajeId"] == "42"
+    assert viajes.creados[0]["estado"] == "iniciado"
+    assert flota.vehiculo["estado"] == "en_viaje"
+
 def test_saldo_insuficiente_no_consulta_flota_ni_persiste():
     eventos = []
     flota = FlotaFake(eventos=eventos)
@@ -177,7 +260,7 @@ def test_saldo_insuficiente_no_consulta_flota_ni_persiste():
 
     assert exc.value.status_code == 409
     assert exc.value.detail["codigo"] == "saldo_insuficiente"
-    assert eventos == [("cuentas", "u1")]
+    assert eventos == [("cuentas", "u1"), ("liquidaciones", "u1")]
     assert not flota.cambios
     assert not viajes.creados
 

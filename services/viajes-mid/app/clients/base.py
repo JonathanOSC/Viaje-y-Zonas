@@ -128,7 +128,8 @@ class BaseGatewayClient:
         *,
         params: Optional[Mapping[str, Any]] = None,
         json: Optional[Any] = None,
-    ) -> dict[str, Any]:
+        reintentar_transitorios: bool = True,
+    ) -> Any:
         """Ejecuta una llamada resiliente y devuelve el JSON de respuesta.
 
         Reglas del Issue #6:
@@ -154,7 +155,10 @@ class BaseGatewayClient:
                 )
             except httpx.TimeoutException as exc:
                 intentos_transitorios += 1
-                if intentos_transitorios > settings.http_max_reintentos:
+                if (
+                    not reintentar_transitorios
+                    or intentos_transitorios > settings.http_max_reintentos
+                ):
                     raise IntegrationError(
                         codigo="timeout_remoto",
                         mensaje="El servicio remoto no respondio a tiempo",
@@ -164,7 +168,10 @@ class BaseGatewayClient:
                 continue
             except httpx.HTTPError as exc:
                 intentos_transitorios += 1
-                if intentos_transitorios > settings.http_max_reintentos:
+                if (
+                    not reintentar_transitorios
+                    or intentos_transitorios > settings.http_max_reintentos
+                ):
                     raise IntegrationError(
                         codigo="error_red",
                         mensaje="No se pudo contactar el servicio remoto",
@@ -191,7 +198,10 @@ class BaseGatewayClient:
             if codigo >= 500:
                 # Transitorio del lado del servidor/gateway: reintentar limitado.
                 intentos_transitorios += 1
-                if intentos_transitorios > settings.http_max_reintentos:
+                if (
+                    not reintentar_transitorios
+                    or intentos_transitorios > settings.http_max_reintentos
+                ):
                     raise IntegrationError(
                         codigo="servicio_no_disponible",
                         mensaje="El servicio remoto no esta disponible",
@@ -224,7 +234,7 @@ class BaseGatewayClient:
         time.sleep(settings.http_backoff_s * intento)
 
     @staticmethod
-    def _cuerpo(resp: httpx.Response) -> dict[str, Any]:
+    def _cuerpo(resp: httpx.Response) -> Any:
         if not resp.content:
             return {}
         try:

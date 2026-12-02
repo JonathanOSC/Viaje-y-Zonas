@@ -44,7 +44,25 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 | Operación | Ruta interna | Ruta pública (gateway) | Método | Scope | Confirmado |
 |---|---|---|---|---|---|
 | Consultar billetera | `GET /usuarios/{id}/billetera` | `GET /cuentas/usuarios/{usuario_id}/billetera` | GET | `usuarios:leer` | [x] |
-| Liquidar viaje | `POST /liquidaciones` | `POST /cuentas/liquidaciones` | POST | `billetera:escribir` | [x] |
+| Consultar liquidaciones del usuario | `GET /usuarios/{usuarioId}/liquidaciones` | `GET /cuentas/usuarios/{usuarioId}/liquidaciones` | GET | `usuarios:leer` | [ ] |
+| Crear liquidación pendiente | `POST /liquidaciones` con `cedula` y `referencia` | `POST /cuentas/liquidaciones` | POST | `billetera:escribir` | [ ] |
+
+El inicio consulta primero las liquidaciones del usuario y rechaza la operación
+si alguna está `pendiente`. Después de persistir el viaje, crea su liquidación
+pendiente con `referencia` igual al ID del viaje.
+La creación no se reintenta automáticamente ante fallos transitorios para no
+duplicar liquidaciones si el servidor alcanzó a persistir la primera solicitud.
+
+### MID de Liquidaciones de Cuentas (prefijo público `/liquidacion`)
+
+| Operación | Ruta interna | Ruta pública (gateway) | Método | Scope | Confirmado |
+|---|---|---|---|---|---|
+| Liquidar viaje | `POST /liquidaciones` con `viajeId` | `POST /liquidacion/liquidaciones` | POST | `billetera:escribir` | [ ] |
+
+Esta ruta tiene base URL independiente (`CUENTAS_MID_URL`) para no confundir
+el MID de liquidaciones con el CRUD bajo `/cuentas`. Si Cuentas rechaza el
+cobro por saldo insuficiente, la liquidación se conserva pendiente; los fallos
+transitorios también se reportan como pendientes, sin afirmar que hubo cobro.
 
 ### Persistencia propia de Viajes
 

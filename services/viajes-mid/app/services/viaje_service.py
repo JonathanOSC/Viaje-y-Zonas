@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from clients.gateway import (
     CuentasClient,
+    CuentasMidClient,
     FlotaClient,
     ViajesClient,
     crear_clientes,
@@ -30,6 +31,7 @@ class ViajeService:
     def __init__(
         self,
         cuentas: Optional[CuentasClient] = None,
+        cuentas_mid: Optional[CuentasMidClient] = None,
         flota: Optional[FlotaClient] = None,
         viajes: Optional[ViajesClient] = None,
         client: Optional[httpx.Client] = None,
@@ -38,7 +40,12 @@ class ViajeService:
         self._owns_http = False
 
         if cuentas is not None and flota is not None and viajes is not None:
+            if cuentas_mid is None:
+                raise ValueError(
+                    "Debe inyectarse cuentas_mid cuando se inyectan los otros clientes."
+                )
             self.cuentas = cuentas
+            self.cuentas_mid = cuentas_mid
             self.flota = flota
             self.viajes = viajes
             return
@@ -46,6 +53,7 @@ class ViajeService:
         self._http, auth, cuentas_default, flota_default = crear_clientes(client)
         self._owns_http = client is None
         self.cuentas = cuentas or cuentas_default
+        self.cuentas_mid = cuentas_mid or CuentasMidClient(self._http, auth)
         self.flota = flota or flota_default
         self.viajes = viajes or ViajesClient(self._http, auth)
 
@@ -61,6 +69,7 @@ class ViajeService:
             mensaje_404="El usuario no existe.",
         )
         self._validar_billetera(billetera, usuario_id)
+        self._validar_sin_liquidacion_pendiente(usuario_id)
         if billetera["saldo"] < settings.saldo_minimo:
             self._error(
                 409,
@@ -132,6 +141,32 @@ class ViajeService:
                 "persistencia_viaje_fallida",
                 "No se pudo persistir el viaje; se intentó liberar el vehículo.",
             )
+
+        try:
+            liquidacion = self.cuentas.crear_liquidacion(
+                usuario_id,
+                str(viaje.id),
+            )
+        except IntegrationError as exc:
+            logger.error(
+                "El viaje se persistió, pero no se pudo crear su liquidación pendiente.",
+                extra={
+                    "incidencia": "liquidacion_inicio_no_creada",
+                    "viaje_id": viaje.id,
+                    "codigo": exc.codigo,
+                },
+            )
+            self._error(
+                503,
+                "liquidacion_no_creada",
+                "El viaje se registró, pero no se pudo crear su liquidación pendiente.",
+                detalle={"viajeId": str(viaje.id)},
+            )
+        self._validar_liquidacion_creada(
+            liquidacion,
+            usuario_id=usuario_id,
+            viaje_id=str(viaje.id),
+        )
 
         return {
             "viaje": viaje.model_dump(mode="json", by_alias=True),
@@ -278,10 +313,25 @@ class ViajeService:
         liquidacion: dict[str, Any] = {}
         liquidacion_estado = "pendiente"
         try:
-            liquidacion = self.cuentas.liquidar(viaje_id)
+            liquidacion = self.cuentas_mid.liquidar(viaje_id)
             liquidacion_estado = "liquidada"
         except IntegrationError as exc:
-            if exc.status in {400, 404, 409}:
+            codigo_remoto = exc.detalle.get("codigo_remoto")
+            if exc.status == 409 and codigo_remoto == "saldo_insuficiente":
+                logger.warning(
+                    "La liquidación permanece pendiente por saldo insuficiente.",
+                    extra={
+                        "incidencia": "liquidacion_pendiente",
+                        "codigo": codigo_remoto,
+                    },
+                )
+                liquidacion_estado = "pendiente"
+                advertencias.append("liquidacion_pendiente")
+                liquidacion = {
+                    "codigo": codigo_remoto,
+                    "mensaje": exc.mensaje,
+                }
+            elif exc.status in {400, 404, 409}:
                 logger.error(
                     "Cuentas rechazó la liquidación tras finalizar el viaje.",
                     extra={"incidencia": "liquidacion_rechazada", "codigo": exc.codigo},
@@ -389,6 +439,63 @@ class ViajeService:
         cedula = billetera.get("cedula")
         if cedula is not None and str(cedula) != usuario_id:
             ViajeService._respuesta_dependencia_invalida("Cuentas")
+
+    def _validar_sin_liquidacion_pendiente(self, usuario_id: str) -> None:
+        try:
+            liquidaciones = self.cuentas.listar_liquidaciones(usuario_id)
+        except IntegrationError as exc:
+            if exc.status == 404:
+                self._error(404, "usuario_no_encontrado", "El usuario no existe.")
+            self._dependencia_no_disponible(exc)
+
+        if not isinstance(liquidaciones, list):
+            self._respuesta_dependencia_invalida("Cuentas")
+
+        for liquidacion in liquidaciones:
+            if not isinstance(liquidacion, dict):
+                self._respuesta_dependencia_invalida("Cuentas")
+            estado = liquidacion.get("estado")
+            if not isinstance(estado, str) or estado.casefold() not in {
+                "pendiente",
+                "realizada",
+            }:
+                self._respuesta_dependencia_invalida("Cuentas")
+            if estado.casefold() == "pendiente":
+                self._error(
+                    409,
+                    "liquidacion_pendiente",
+                    "No se puede iniciar un viaje mientras exista una liquidación pendiente.",
+                )
+
+    @staticmethod
+    def _validar_liquidacion_creada(
+        liquidacion: Any,
+        *,
+        usuario_id: str,
+        viaje_id: str,
+    ) -> None:
+        if (
+            not isinstance(liquidacion, dict)
+            or str(liquidacion.get("referencia", "")) != viaje_id
+            or str(liquidacion.get("estado", "")).casefold() != "pendiente"
+            or (
+                liquidacion.get("cedula") is not None
+                and str(liquidacion["cedula"]) != usuario_id
+            )
+        ):
+            logger.error(
+                "La respuesta de creación de liquidación no confirma su vínculo con el viaje.",
+                extra={
+                    "incidencia": "respuesta_liquidacion_invalida",
+                    "viaje_id": viaje_id,
+                },
+            )
+            ViajeService._error(
+                503,
+                "respuesta_dependencia_invalida",
+                "Cuentas no confirmó la liquidación pendiente asociada al viaje.",
+                detalle={"viajeId": viaje_id},
+            )
 
     @staticmethod
     def _validar_vehiculo(
@@ -520,8 +627,18 @@ class ViajeService:
         ) from exc
 
     @staticmethod
-    def _error(status: int, codigo: str, mensaje: str) -> None:
+    def _error(
+        status: int,
+        codigo: str,
+        mensaje: str,
+        *,
+        detalle: Optional[dict[str, Any]] = None,
+    ) -> None:
         raise HTTPException(
             status_code=status,
-            detail={"codigo": codigo, "mensaje": mensaje, "detalle": {}},
+            detail={
+                "codigo": codigo,
+                "mensaje": mensaje,
+                "detalle": detalle or {},
+            },
         )

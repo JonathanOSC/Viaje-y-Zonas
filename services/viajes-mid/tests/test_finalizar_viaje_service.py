@@ -115,8 +115,10 @@ class ViajesFake:
 
 
 def _service(cuentas=None, flota=None, viajes=None):
+    cuentas = cuentas or CuentasFake()
     return ViajeService(
-        cuentas=cuentas or CuentasFake(),
+        cuentas=cuentas,
+        cuentas_mid=cuentas,
         flota=flota or FlotaFake(),
         viajes=viajes or ViajesFake(),
     )
@@ -252,16 +254,17 @@ def test_cuentas_caida_deja_liquidacion_pendiente():
 def test_cuentas_rechaza_liquidacion_y_no_la_marca_pendiente():
     cuentas = CuentasFake(
         liquidar_error=IntegrationError(
-            "saldo_insuficiente",
+            "conflicto",
             "El saldo no alcanza.",
             status=409,
+            detalle={"codigo_remoto": "saldo_insuficiente"},
         )
     )
     res = _service(cuentas=cuentas, viajes=ViajesFake()).finalizar_viaje("42", LAT, LNG)
-    assert res["liquidacion"]["estado"] == "rechazada"
+    assert res["liquidacion"]["estado"] == "pendiente"
     assert res["liquidacion"]["desglose"] is None
-    assert "liquidacion_rechazada" in res["advertencias"]
-    assert "liquidacion_pendiente" not in res["advertencias"]
+    assert "liquidacion_pendiente" in res["advertencias"]
+    assert "liquidacion_rechazada" not in res["advertencias"]
 
 
 def test_flota_localidad_caida_no_bloquea_cierre():

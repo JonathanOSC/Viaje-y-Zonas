@@ -12,7 +12,13 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from clients.gateway import CuentasClient, FlotaClient, GatewayAuth, ViajesClient
+from clients.gateway import (
+    CuentasClient,
+    CuentasMidClient,
+    FlotaClient,
+    GatewayAuth,
+    ViajesClient,
+)
 from core.config import settings
 from core.errors import IntegrationError
 
@@ -168,18 +174,20 @@ def test_401_persistente_no_reintenta_mas_de_una_vez():
 def test_403_no_reintenta():
     sim = GatewaySimulado()
     client, _, cuentas, _, _ = construir(sim)
+    auth = GatewayAuth(client)
+    cuentas_mid = CuentasMidClient(client, auth)
     with client:
-        sim.responder("POST", "/cuentas/liquidaciones", [
+        sim.responder("POST", "/liquidacion/liquidaciones", [
             httpx.Response(403),
             httpx.Response(200, json={"total": 1}),  # no deberia alcanzarse
         ])
         with pytest.raises(IntegrationError) as exc:
-            cuentas.liquidar("via-1")
+            cuentas_mid.liquidar("via-1")
 
     assert exc.value.codigo == "sin_alcance"
     assert exc.value.status == 403
     # Un unico intento: 403 no se reintenta.
-    assert len(_peticiones_a(sim, "/cuentas/liquidaciones")) == 1
+    assert len(_peticiones_a(sim, "/liquidacion/liquidaciones")) == 1
 
 
 # --------------------------------------------------------------------------
@@ -269,9 +277,30 @@ def test_409_conserva_solo_el_codigo_remoto_sin_filtrar_el_resto():
 def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
     sim = GatewaySimulado()
     client, _, cuentas, flota, viajes = construir(sim)
+    auth = GatewayAuth(client)
+    cuentas_mid = CuentasMidClient(client, auth)
     with client:
         sim.responder("GET", "/cuentas/usuarios/u1/billetera", [httpx.Response(200, json={"saldo": 1})])
-        sim.responder("POST", "/cuentas/liquidaciones", [httpx.Response(200, json={"total": 1})])
+        sim.responder(
+            "GET",
+            "/cuentas/usuarios/u1/liquidaciones",
+            [httpx.Response(200, json=[])],
+        )
+        sim.responder(
+            "POST",
+            "/cuentas/liquidaciones",
+            [httpx.Response(201, json={
+                "id": "liq-1",
+                "cedula": "u1",
+                "referencia": "via-1",
+                "estado": "pendiente",
+            })],
+        )
+        sim.responder(
+            "POST",
+            "/liquidacion/liquidaciones",
+            [httpx.Response(200, json={"total": 1})],
+        )
         sim.responder("GET", "/flota/vehiculos/v1", [httpx.Response(200, json={"estado": "disponible", "bateriaPct": 9})])
         sim.responder("PATCH", "/flota/vehiculos/v1/estado", [httpx.Response(200, json={"estado": "en_viaje"})])
         sim.responder("GET", "/flota/localidades/verificar", [httpx.Response(200, json={"localidad": "x"})])
@@ -282,7 +311,9 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
         )
 
         cuentas.obtener_billetera("u1")
-        cuentas.liquidar("via-1")
+        cuentas.listar_liquidaciones("u1")
+        cuentas.crear_liquidacion("u1", "via-1")
+        cuentas_mid.liquidar("via-1")
         flota.obtener_vehiculo("v1")
         flota.cambiar_estado("v1", "en_viaje")
         flota.verificar_localidad(4.711, -74.072)
@@ -296,7 +327,9 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
     rutas = {(p.method, p.url.path) for p in sim.peticiones if p.url.path != "/token"}
     assert rutas == {
         ("GET", "/cuentas/usuarios/u1/billetera"),
+        ("GET", "/cuentas/usuarios/u1/liquidaciones"),
         ("POST", "/cuentas/liquidaciones"),
+        ("POST", "/liquidacion/liquidaciones"),
         ("GET", "/flota/vehiculos/v1"),
         ("PATCH", "/flota/vehiculos/v1/estado"),
         ("GET", "/flota/localidades/verificar"),
@@ -308,12 +341,57 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
 
 def test_liquidar_envia_viajeId_en_el_cuerpo():
     sim = GatewaySimulado()
+    client, auth, _, _, _ = construir(sim)
+    with client:
+        sim.responder("POST", "/liquidacion/liquidaciones", [httpx.Response(200, json={"total": 1})])
+        CuentasMidClient(client, auth).liquidar("via-42")
+    cuerpo = json.loads(_peticiones_a(sim, "/liquidacion/liquidaciones")[0].content)
+    assert cuerpo == {"viajeId": "via-42"}
+
+
+def test_crud_lista_y_crea_liquidaciones_segun_el_contrato():
+    sim = GatewaySimulado()
     client, _, cuentas, _, _ = construir(sim)
     with client:
-        sim.responder("POST", "/cuentas/liquidaciones", [httpx.Response(200, json={"total": 1})])
-        cuentas.liquidar("via-42")
-    cuerpo = json.loads(_peticiones_a(sim, "/cuentas/liquidaciones")[0].content)
-    assert cuerpo == {"viajeId": "via-42"}
+        sim.responder(
+            "GET",
+            "/cuentas/usuarios/1001/liquidaciones",
+            [httpx.Response(200, json=[])],
+        )
+        sim.responder(
+            "POST",
+            "/cuentas/liquidaciones",
+            [httpx.Response(201, json={
+                "id": "liq-1",
+                "cedula": "1001",
+                "referencia": "42",
+                "estado": "pendiente",
+            })],
+        )
+        assert cuentas.listar_liquidaciones("1001") == []
+        cuentas.crear_liquidacion("1001", "42")
+
+    peticion = _peticiones_a(sim, "/cuentas/liquidaciones")[0]
+    assert json.loads(peticion.content) == {
+        "cedula": "1001",
+        "referencia": "42",
+    }
+
+
+def test_crear_liquidacion_no_reintenta_fallos_transitorios():
+    sim = GatewaySimulado()
+    client, _, cuentas, _, _ = construir(sim)
+    with client:
+        sim.responder(
+            "POST",
+            "/cuentas/liquidaciones",
+            [httpx.Response(503), httpx.Response(201, json={})],
+        )
+        with pytest.raises(IntegrationError) as exc:
+            cuentas.crear_liquidacion("1001", "42")
+
+    assert exc.value.status == 503
+    assert len(_peticiones_a(sim, "/cuentas/liquidaciones")) == 1
 
 
 def test_verificar_localidad_envia_lat_lng_como_query():
