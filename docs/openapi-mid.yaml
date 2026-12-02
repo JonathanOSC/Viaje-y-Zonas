@@ -68,12 +68,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /viajes/{id}/finalizar:
+  /viajes/{viaje_id}/finalizar:
     parameters:
-      - name: id
+      - name: viaje_id
         in: path
+        description: Identificador del viaje que se desea finalizar.
         required: true
-        schema: { type: integer, minimum: 1 }
+        schema:
+          type: string
+          minLength: 1
     post:
       tags: [MID Viajes]
       summary: Finalizar viaje
