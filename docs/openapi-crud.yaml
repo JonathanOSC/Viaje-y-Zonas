@@ -3,6 +3,9 @@ info:
   title: Viajes y Zonas - API CRUD
   version: 1.1.0
   description: Persistencia y consulta de viajes y administración de zonas geográficas.
+  license:
+    name: Proprietary
+    url: https://github.com/JonathanOSC/Viaje-y-Zonas
 servers:
   - url: https://{gatewayHost}
     variables:
@@ -10,8 +13,11 @@ servers:
         default: gateway.example.test
 tags:
   - name: Viajes
+    description: Administración y consulta de viajes.
   - name: Zonas
+    description: Administración y consulta de zonas geográficas.
   - name: Salud
+    description: Comprobaciones de disponibilidad del servicio.
 paths:
   /viajes:
     get:
@@ -310,22 +316,42 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
   /health:
     get:
+      operationId: healthCheck
       tags: [Salud]
       summary: Liveness
       security: []
       responses:
+        '400':
+          description: Solicitud inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Servicio vivo
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+        '503':
+          description: El servicio no está disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /ready:
     get:
+      operationId: readinessCheck
       tags: [Salud]
       summary: Readiness
       security: []
       responses:
+        '400':
+          description: Solicitud inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Persistencia disponible
           content:

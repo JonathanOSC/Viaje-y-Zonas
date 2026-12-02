@@ -205,7 +205,7 @@ class ViajeService:
             )
             advertencias.append("zona_no_verificada")
 
-        # 4. Calcular minutos (techo: se cobra el minuto empezado) y batería estimada.
+        # 4. Calcular minutos según la política acordada y batería estimada.
         minutos = self._calcular_minutos(inicio_en)
         bateria_estimada = self._bateria_estimada(viaje, vehiculo_id, minutos)
 
@@ -229,13 +229,27 @@ class ViajeService:
         )
 
         # 6. Liberar el vehículo en Flota (fallo parcial -> advertencia, no revierte).
+        flota_estado = "pendiente"
+        flota_detalle: dict[str, Any] = {}
         if vehiculo_id:
             try:
                 kwargs: dict[str, Any] = {"bateria_pct": bateria_estimada}
                 # No enviar ubicación fuera de Bogotá: el CRUD de Flota la rechaza (400).
                 if dentro_de_bogota:
                     kwargs["ubicacion"] = destino
-                self.flota.cambiar_estado(vehiculo_id, "disponible", **kwargs)
+                flota_detalle = self.flota.cambiar_estado(
+                    vehiculo_id,
+                    "disponible",
+                    **kwargs,
+                )
+                if (
+                    isinstance(flota_detalle, dict)
+                    and flota_detalle.get("estado") == "disponible"
+                ):
+                    flota_estado = "confirmada"
+                else:
+                    flota_estado = "rechazada"
+                    advertencias.append("respuesta_liberacion_vehiculo_invalida")
             except IntegrationError as exc:
                 logger.error(
                     "No se pudo liberar el vehículo tras finalizar el viaje.",
@@ -245,20 +259,50 @@ class ViajeService:
                         "codigo": exc.codigo,
                     },
                 )
-                advertencias.append("liberacion_vehiculo_pendiente")
+                if exc.status in {400, 404, 409}:
+                    flota_estado = "rechazada"
+                    advertencias.append("liberacion_vehiculo_rechazada")
+                    flota_detalle = {
+                        "codigo": exc.codigo,
+                        "mensaje": exc.mensaje,
+                    }
+                else:
+                    flota_estado = "pendiente"
+                    advertencias.append("liberacion_vehiculo_pendiente")
+                    flota_detalle = {
+                        "codigo": exc.codigo,
+                        "mensaje": exc.mensaje,
+                    }
 
         # 7. Disparar la liquidación en Cuentas (fallo parcial -> pendiente).
         liquidacion: dict[str, Any] = {}
-        liquidacion_estado = "completada"
+        liquidacion_estado = "pendiente"
         try:
             liquidacion = self.cuentas.liquidar(viaje_id)
+            liquidacion_estado = "liquidada"
         except IntegrationError as exc:
-            logger.error(
-                "La liquidación quedó pendiente tras finalizar el viaje.",
-                extra={"incidencia": "liquidacion_pendiente", "codigo": exc.codigo},
-            )
-            liquidacion_estado = "pendiente"
-            advertencias.append("liquidacion_pendiente")
+            if exc.status in {400, 404, 409}:
+                logger.error(
+                    "Cuentas rechazó la liquidación tras finalizar el viaje.",
+                    extra={"incidencia": "liquidacion_rechazada", "codigo": exc.codigo},
+                )
+                liquidacion_estado = "rechazada"
+                advertencias.append("liquidacion_rechazada")
+                liquidacion = {
+                    "codigo": exc.codigo,
+                    "mensaje": exc.mensaje,
+                }
+            else:
+                logger.error(
+                    "La liquidación quedó pendiente tras finalizar el viaje.",
+                    extra={"incidencia": "liquidacion_pendiente", "codigo": exc.codigo},
+                )
+                liquidacion_estado = "pendiente"
+                advertencias.append("liquidacion_pendiente")
+                liquidacion = {
+                    "codigo": exc.codigo,
+                    "mensaje": exc.mensaje,
+                }
 
         # 8. Respuesta que diferencia viaje, actualización de Flota y liquidación.
         return {
@@ -267,10 +311,14 @@ class ViajeService:
             "minutos": minutos,
             "flota": {
                 "vehiculoId": vehiculo_id,
-                "estado": "disponible",
-                "bateriaPct": bateria_estimada,
+                "actualizacion": flota_estado,
+                "detalle": flota_detalle or None,
             },
-            "liquidacion": {"estado": liquidacion_estado, "detalle": liquidacion},
+            "liquidacion": {
+                "estado": liquidacion_estado,
+                "desglose": liquidacion if liquidacion_estado == "liquidada" else None,
+                "detalle": liquidacion if liquidacion_estado != "liquidada" else None,
+            },
             "advertencias": advertencias,
         }
 
@@ -295,14 +343,12 @@ class ViajeService:
 
     @staticmethod
     def _calcular_minutos(inicio_en: datetime) -> int:
-        """Minutos transcurridos, redondeados hacia arriba (minuto empezado se cobra)."""
-        from math import ceil
-
+        """Minutos transcurridos según la regla común: descarta segundos sobrantes."""
         ahora = datetime.now(timezone.utc)
         segundos = (ahora - inicio_en).total_seconds()
         if segundos <= 0:
             return 0
-        return int(ceil(segundos / 60.0))
+        return int(segundos // 60)
 
     @staticmethod
     def _bateria_estimada(

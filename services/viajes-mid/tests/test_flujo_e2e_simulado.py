@@ -163,7 +163,14 @@ class GatewaySimulado:
             return self._respuesta(
                 request,
                 200,
-                {"viajeId": body["viajeId"], "total": 2800},
+                {
+                    "viajeId": body["viajeId"],
+                    "tarifaBase": 3000,
+                    "recargo": 500,
+                    "descuento": 200,
+                    "total": 2800,
+                    "saldoRestante": 6200,
+                },
             )
 
         return self._respuesta(
@@ -278,13 +285,24 @@ def test_flujo_e2e_iniciar_consultar_y_finalizar(
     assert respuesta["viaje"]["estado"] == "finalizado"
     assert respuesta["viaje"]["zonaDestinoId"] == zona["id"]
     assert respuesta["multa"] is multa
-    assert respuesta["minutos"] == 11
+    assert respuesta["minutos"] == 10
     assert _parsear_fecha(respuesta["viaje"]["inicioEn"]) == inicio_esperado
     assert _parsear_fecha(respuesta["viaje"]["finEn"]) == fin_esperado
     assert respuesta["advertencias"] == advertencias
+    assert respuesta["flota"]["actualizacion"] == "confirmada"
+    assert respuesta["flota"]["detalle"]["estado"] == "disponible"
+    assert isinstance(respuesta["flota"]["detalle"]["bateriaPct"], int)
     assert respuesta["liquidacion"] == {
-        "estado": "completada",
-        "detalle": {"viajeId": str(VIAJE_ID), "total": 2800},
+        "estado": "liquidada",
+        "desglose": {
+            "viajeId": str(VIAJE_ID),
+            "tarifaBase": 3000,
+            "recargo": 500,
+            "descuento": 200,
+            "total": 2800,
+            "saldoRestante": 6200,
+        },
+        "detalle": None,
     }
 
     assert [cambio["estado"] for cambio in gateway.cambios_estado] == [

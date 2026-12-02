@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -60,14 +60,39 @@ class FinalizarViajeRequest(BaseModel):
     lng: float
 
 
+class ActualizacionVehiculoResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    vehiculo_id: str | None = Field(default=None, alias="vehiculoId")
+    actualizacion: Literal["confirmada", "pendiente", "rechazada"]
+    detalle: dict | None = None
+
+
+class LiquidacionDetalle(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    viaje_id: str = Field(alias="viajeId")
+    tarifa_base: int = Field(alias="tarifaBase")
+    recargo: int
+    descuento: int
+    total: int
+    saldo_restante: int = Field(alias="saldoRestante")
+
+
+class LiquidacionFinalizacionResponse(BaseModel):
+    estado: Literal["liquidada", "pendiente", "rechazada"]
+    desglose: LiquidacionDetalle | None = None
+    detalle: dict | None = None
+
+
 class FinalizarViajeResponse(BaseModel):
     """Respuesta de finalizar: diferencia viaje, Flota y liquidación (Issue #8)."""
 
     viaje: dict
     multa: bool = False
     minutos: int
-    flota: dict = {}
-    liquidacion: dict = {}
+    flota: ActualizacionVehiculoResponse
+    liquidacion: LiquidacionFinalizacionResponse
     advertencias: list[str] = []
 
 
@@ -78,5 +103,8 @@ __all__ = [
     "VehiculoReservadoResponse",
     "IniciarViajeResponse",
     "FinalizarViajeRequest",
+    "ActualizacionVehiculoResponse",
+    "LiquidacionDetalle",
+    "LiquidacionFinalizacionResponse",
     "FinalizarViajeResponse",
 ]
