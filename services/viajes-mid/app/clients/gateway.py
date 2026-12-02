@@ -66,13 +66,13 @@ class CuentasClient(BaseGatewayClient):
 
 
 class CuentasMidClient(BaseGatewayClient):
-    """MID de liquidaciones de Cuentas, prefijo `/liquidacion`."""
+    """MID de liquidaciones de Cuentas, publicado por el Gateway bajo `/cuentas`."""
 
     def __init__(self, client: httpx.Client, auth: GatewayAuth):
-        super().__init__(client, auth, settings.cuentas_mid_url)
+        super().__init__(client, auth, settings.cuentas_url)
 
     def liquidar(self, viaje_id: str) -> dict[str, Any]:
-        """POST /liquidacion/liquidaciones (scope billetera:escribir).
+        """POST /cuentas/liquidaciones (scope billetera:escribir).
 
         Dispara la liquidacion del viaje en el MID de Cuentas. La `referencia`
         natural es el `viajeId`, para que reintentar no cobre dos veces.

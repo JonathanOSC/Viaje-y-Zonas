@@ -60,10 +60,10 @@ class Settings(BaseSettings):
     # API GATEWAY - OAUTH2 CLIENT CREDENTIALS
     # --------------------------------------------------------
 
-    gateway_url: str = "https://gateway.example.test"
+    gateway_url: str = "https://rodar-api-gateway.azure-api.net"
     gateway_client_id: str = "mid-viajes"
     gateway_client_secret: str = "replace-me"
-    gateway_token_url: str = "https://gateway.example.test/token"
+    gateway_token_url: str = "https://rodar-api-gateway.azure-api.net/token"
 
     # Alcances solicitados al Gateway.
     # NOTA: 'viajes:leer' y 'zonas:leer' deben estar concedidos a la cuenta
@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     # TRANSPORTE HTTP
     # --------------------------------------------------------
 
-    http_timeout_s: float = 3.0
+    http_timeout_s: float = 15.0
     http_max_reintentos: int = 2
     http_backoff_s: float = 0.2
 
@@ -99,9 +99,8 @@ class Settings(BaseSettings):
     # SERVICIOS INTEGRADOS A TRAVÉS DEL GATEWAY
     # --------------------------------------------------------
 
-    cuentas_url: str = "https://gateway.example.test/cuentas"
-    cuentas_mid_url: str = "https://gateway.example.test/liquidacion"
-    flota_url: str = "https://gateway.example.test/flota"
+    cuentas_url: str = "https://rodar-api-gateway.azure-api.net/cuentas"
+    flota_url: str = "https://rodar-api-gateway.azure-api.net/flota"
 
     @property
     def token_scope_normalizado(self) -> str:

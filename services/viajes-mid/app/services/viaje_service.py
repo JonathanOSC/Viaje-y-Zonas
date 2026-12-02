@@ -617,11 +617,20 @@ class ViajeService:
 
     @staticmethod
     def _dependencia_no_disponible(exc: IntegrationError) -> None:
+        status_code = 504 if exc.status == 504 else 503
         raise HTTPException(
-            status_code=503,
+            status_code=status_code,
             detail={
-                "codigo": "servicio_no_disponible",
-                "mensaje": "No se pudo completar una operación con una dependencia.",
+                "codigo": (
+                    "tiempo_espera_dependencia"
+                    if status_code == 504
+                    else "servicio_no_disponible"
+                ),
+                "mensaje": (
+                    "Una dependencia no respondió a tiempo."
+                    if status_code == 504
+                    else "No se pudo completar una operación con una dependencia."
+                ),
                 "detalle": {"codigoRemoto": exc.codigo},
             },
         ) from exc
