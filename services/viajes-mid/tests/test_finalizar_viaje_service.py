@@ -24,7 +24,14 @@ INICIO = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
 class CuentasFake:
     def __init__(self, liquidar_error=None, liquidacion=None):
         self.liquidar_error = liquidar_error
-        self.liquidacion = {"total": 4500} if liquidacion is None else liquidacion
+        self.liquidacion = {
+            "viajeId": "42",
+            "tarifaBase": 3000,
+            "recargo": 1000,
+            "descuento": 500,
+            "total": 3500,
+            "saldoRestante": 6500,
+        } if liquidacion is None else liquidacion
         self.liquidado = []
 
     def obtener_billetera(self, usuario_id):  # no se usa al finalizar
@@ -126,8 +133,9 @@ def test_finalizar_ok_persiste_libera_y_liquida():
     res = _service(cuentas, flota, viajes).finalizar_viaje("42", LAT, LNG)
 
     assert res["viaje"]["estado"] == "finalizado"
-    assert res["minutos"] >= 1  # ~10 min, redondeo techo
-    assert res["liquidacion"]["estado"] == "completada"
+    assert res["minutos"] >= 1
+    assert res["flota"]["actualizacion"] == "confirmada"
+    assert res["liquidacion"]["estado"] == "liquidada"
     assert res["advertencias"] == []
     # Persistió el cierre, liberó el vehículo y liquidó.
     assert viajes.finalizados and viajes.finalizados[0][0] == "42"
@@ -135,14 +143,14 @@ def test_finalizar_ok_persiste_libera_y_liquida():
     assert cuentas.liquidado == ["42"]
 
 
-def test_minutos_redondea_hacia_arriba():
+def test_minutos_descarta_segundos_sobrantes():
     viaje = {
         "id": 1, "usuarioId": "u1", "vehiculoId": "v1", "estado": "iniciado",
         "inicioEn": (datetime.now(timezone.utc) - timedelta(seconds=61)).isoformat(),
         "bateriaPct": 50, "origen": {"type": "Point", "coordinates": [LNG, LAT]},
     }
     res = _service(viajes=ViajesFake(viaje=viaje)).finalizar_viaje("1", LAT, LNG)
-    assert res["minutos"] == 2  # 61s -> 2 minutos (techo)
+    assert res["minutos"] == 1  # 61s -> 1 minuto
 
 
 # --------------------------------------------------------------------------
@@ -215,7 +223,22 @@ def test_liberacion_vehiculo_falla_no_revierte_y_advierte():
     viajes = ViajesFake()
     res = _service(flota=flota, viajes=viajes).finalizar_viaje("42", LAT, LNG)
     assert res["viaje"]["estado"] == "finalizado"  # el viaje NO se revierte
+    assert res["flota"]["actualizacion"] == "pendiente"
     assert "liberacion_vehiculo_pendiente" in res["advertencias"]
+
+
+def test_liberacion_vehiculo_rechazada_se_distingue_de_un_fallo_temporal():
+    flota = FlotaFake(
+        liberacion_error=IntegrationError(
+            "transicion_invalida",
+            "El estado actual no permite liberar.",
+            status=409,
+        )
+    )
+    res = _service(flota=flota, viajes=ViajesFake()).finalizar_viaje("42", LAT, LNG)
+    assert res["flota"]["actualizacion"] == "rechazada"
+    assert "liberacion_vehiculo_rechazada" in res["advertencias"]
+    assert "liberacion_vehiculo_pendiente" not in res["advertencias"]
 
 
 def test_cuentas_caida_deja_liquidacion_pendiente():
@@ -224,6 +247,21 @@ def test_cuentas_caida_deja_liquidacion_pendiente():
     assert res["liquidacion"]["estado"] == "pendiente"
     assert "liquidacion_pendiente" in res["advertencias"]
     assert res["viaje"]["estado"] == "finalizado"  # el viaje queda cerrado
+
+
+def test_cuentas_rechaza_liquidacion_y_no_la_marca_pendiente():
+    cuentas = CuentasFake(
+        liquidar_error=IntegrationError(
+            "saldo_insuficiente",
+            "El saldo no alcanza.",
+            status=409,
+        )
+    )
+    res = _service(cuentas=cuentas, viajes=ViajesFake()).finalizar_viaje("42", LAT, LNG)
+    assert res["liquidacion"]["estado"] == "rechazada"
+    assert res["liquidacion"]["desglose"] is None
+    assert "liquidacion_rechazada" in res["advertencias"]
+    assert "liquidacion_pendiente" not in res["advertencias"]
 
 
 def test_flota_localidad_caida_no_bloquea_cierre():

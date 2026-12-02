@@ -235,35 +235,46 @@ components:
           enum: [prohibida, recargo, parqueo]
     ActualizacionVehiculo:
       type: object
-      required: [actualizacion]
+      required: [vehiculoId, actualizacion]
       properties:
+        vehiculoId:
+          oneOf:
+            - { type: string }
+            - { type: 'null' }
         actualizacion:
           type: string
-          enum: [confirmada, pendiente]
+          enum: [confirmada, pendiente, rechazada]
+        detalle:
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - { type: 'null' }
     Liquidacion:
       type: object
       required: [estado]
       properties:
         estado:
           type: string
-          enum: [liquidada, pendiente]
+          enum: [liquidada, pendiente, rechazada]
         desglose:
           oneOf:
             - type: object
-              required: [tarifaBase, recargo, descuento, total, saldoRestante]
+              required: [viajeId, tarifaBase, recargo, descuento, total, saldoRestante]
               properties:
+                viajeId: { type: string }
                 tarifaBase: { type: integer }
                 recargo: { type: integer }
                 descuento: { type: integer }
                 total: { type: integer }
                 saldoRestante: { type: integer }
             - type: 'null'
+        detalle:
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - { type: 'null' }
     Advertencia:
-      type: object
-      required: [codigo, mensaje]
-      properties:
-        codigo: { type: string }
-        mensaje: { type: string }
+      type: string
     FinalizarViajeResponse:
       type: object
       required: [viaje, minutos, localidad, zonasDestino, multa, vehiculo, liquidacion, advertencias]
