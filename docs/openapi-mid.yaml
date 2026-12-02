@@ -3,6 +3,9 @@ info:
   title: Viajes y Zonas - API MID
   version: 1.1.0
   description: Orquestación del inicio y finalización de viajes mediante Cuentas y Flota.
+  license:
+    name: Proprietary
+    url: https://github.com/JonathanOSC/Viaje-y-Zonas
 servers:
   - url: https://{gatewayHost}
     variables:
@@ -10,6 +13,7 @@ servers:
         default: gateway.example.test
 tags:
   - name: MID Viajes
+    description: Orquestación del inicio y finalización de viajes.
 paths:
   /viajes/iniciar:
     post:
@@ -236,17 +240,15 @@ components:
       required: [vehiculoId, actualizacion]
       properties:
         vehiculoId:
-          oneOf:
-            - { type: string }
-            - { type: 'null' }
+          type: string
+          nullable: true
         actualizacion:
           type: string
           enum: [confirmada, pendiente, rechazada]
         detalle:
-          oneOf:
-            - type: object
-              additionalProperties: true
-            - { type: 'null' }
+          type: object
+          nullable: true
+          additionalProperties: true
     Liquidacion:
       type: object
       required: [estado]
@@ -255,22 +257,20 @@ components:
           type: string
           enum: [liquidada, pendiente, rechazada]
         desglose:
-          oneOf:
-            - type: object
-              required: [viajeId, tarifaBase, recargo, descuento, total, saldoRestante]
-              properties:
-                viajeId: { type: string }
-                tarifaBase: { type: integer }
-                recargo: { type: integer }
-                descuento: { type: integer }
-                total: { type: integer }
-                saldoRestante: { type: integer }
-            - type: 'null'
+          type: object
+          nullable: true
+          required: [viajeId, tarifaBase, recargo, descuento, total, saldoRestante]
+          properties:
+            viajeId: { type: string }
+            tarifaBase: { type: integer }
+            recargo: { type: integer }
+            descuento: { type: integer }
+            total: { type: integer }
+            saldoRestante: { type: integer }
         detalle:
-          oneOf:
-            - type: object
-              additionalProperties: true
-            - { type: 'null' }
+          type: object
+          nullable: true
+          additionalProperties: true
     Advertencia:
       type: string
     FinalizarViajeResponse:
