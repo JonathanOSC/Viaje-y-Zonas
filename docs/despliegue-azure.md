@@ -64,8 +64,11 @@ Pendientes (dependen del ACR compartido, del Service Principal y del gateway):
    az containerapp create -n viajes-mid -g $RG --environment $ENV \
      --image $ACR/viajes-mid:latest --target-port 8101 --ingress external \
      --secrets gateway-client-secret="<...>" \
-     --env-vars GATEWAY_URL=<...> GATEWAY_CLIENT_ID=mid-viajes \
-                CUENTAS_URL=<...> FLOTA_URL=<...> \
+     --env-vars GATEWAY_URL=https://rodar-api-gateway.azure-api.net \
+                GATEWAY_TOKEN_URL=https://rodar-api-gateway.azure-api.net/token \
+                GATEWAY_CLIENT_ID=mid-viajes HTTP_TIMEOUT_S=15 \
+                CUENTAS_URL=https://rodar-api-gateway.azure-api.net/cuentas \
+                FLOTA_URL=https://rodar-api-gateway.azure-api.net/flota \
                 GATEWAY_CLIENT_SECRET=secretref:gateway-client-secret
    ```
    (Las variables `NOMINATIM_*` del MID también deben pasarse; ver `.env.example`.)

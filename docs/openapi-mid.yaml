@@ -10,7 +10,7 @@ servers:
   - url: https://{gatewayHost}
     variables:
       gatewayHost:
-        default: gateway.example.test
+        default: rodar-api-gateway.azure-api.net
 tags:
   - name: MID Viajes
     description: Orquestación del inicio y finalización de viajes.
@@ -68,6 +68,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           description: Cuentas, Flota o Gateway no disponible; si falla la creación de la liquidación, detalle incluye el viajeId persistido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '504':
+          description: Gateway o dependencia agotó el tiempo de espera al solicitar el token
           content:
             application/json:
               schema:
@@ -133,7 +139,7 @@ components:
       description: Token OAuth2 emitido o validado por el API Gateway.
       flows:
         clientCredentials:
-          tokenUrl: https://gateway.example.test/oauth/token
+          tokenUrl: https://rodar-api-gateway.azure-api.net/token
           scopes:
             viajes:leer: Consultar viajes
             viajes:escribir: Iniciar y finalizar viajes

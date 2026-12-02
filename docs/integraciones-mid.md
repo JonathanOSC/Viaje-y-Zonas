@@ -28,6 +28,10 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 > Gateway. El token dura `TOKEN_TTL_S=900` (15 min), emisor `rodar-gateway`,
 > audiencia `rodar` (RS256; el gateway lo valida, el MID no).
 >
+> El catálogo actual tampoco concede `viajes:leer` ni `zonas:leer`, que el MID
+> necesita para consultar viajes y verificar zonas. Deben autorizarse junto
+> con `viajes:escribir` para que el conjunto `TOKEN_SCOPE` completo sea válido.
+>
 > **Pendiente (no es contrato, es entrega de credenciales):** el líder del
 > gateway debe entregar por canal seguro la `GATEWAY_URL` desplegada y el
 > `client_secret` de `mid-viajes`. Las casillas "Confirmado" quedan listas para
@@ -44,25 +48,28 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 | Operación | Ruta interna | Ruta pública (gateway) | Método | Scope | Confirmado |
 |---|---|---|---|---|---|
 | Consultar billetera | `GET /usuarios/{id}/billetera` | `GET /cuentas/usuarios/{usuario_id}/billetera` | GET | `usuarios:leer` | [x] |
-| Consultar liquidaciones del usuario | `GET /usuarios/{usuarioId}/liquidaciones` | `GET /cuentas/usuarios/{usuarioId}/liquidaciones` | GET | `usuarios:leer` | [ ] |
-| Crear liquidación pendiente | `POST /liquidaciones` con `cedula` y `referencia` | `POST /cuentas/liquidaciones` | POST | `billetera:escribir` | [ ] |
+| Consultar liquidaciones del usuario | `GET /usuarios/{usuarioId}/liquidaciones` | No publicada actualmente | GET | `usuarios:leer` | [ ] |
+| Crear liquidación pendiente | `POST /liquidaciones` con `cedula` y `referencia` | No publicada actualmente | POST | `billetera:escribir` | [ ] |
 
-El inicio consulta primero las liquidaciones del usuario y rechaza la operación
-si alguna está `pendiente`. Después de persistir el viaje, crea su liquidación
-pendiente con `referencia` igual al ID del viaje.
-La creación no se reintenta automáticamente ante fallos transitorios para no
-duplicar liquidaciones si el servidor alcanzó a persistir la primera solicitud.
+El inicio necesita consultar las liquidaciones y crear una pendiente con
+`referencia` igual al ID del viaje. El catálogo del Gateway aún no publica
+estas dos operaciones CRUD.
 
-### MID de Liquidaciones de Cuentas (prefijo público `/liquidacion`)
+### MID de Liquidaciones de Cuentas
 
 | Operación | Ruta interna | Ruta pública (gateway) | Método | Scope | Confirmado |
 |---|---|---|---|---|---|
-| Liquidar viaje | `POST /liquidaciones` con `viajeId` | `POST /liquidacion/liquidaciones` | POST | `billetera:escribir` | [ ] |
+| Liquidar viaje | `POST /liquidaciones` con `viajeId` | `POST /cuentas/liquidaciones` | POST | `billetera:escribir` | [x] |
 
-Esta ruta tiene base URL independiente (`CUENTAS_MID_URL`) para no confundir
-el MID de liquidaciones con el CRUD bajo `/cuentas`. Si Cuentas rechaza el
-cobro por saldo insuficiente, la liquidación se conserva pendiente; los fallos
-transitorios también se reportan como pendientes, sin afirmar que hubo cobro.
+La ruta está publicada por el Gateway hacia el MID de liquidaciones. Si Cuentas
+rechaza el cobro por saldo insuficiente, la liquidación se conserva pendiente;
+los fallos transitorios también se reportan como pendientes, sin afirmar que
+hubo cobro.
+
+El método `POST /cuentas/liquidaciones` está asignado al MID en el catálogo
+actual. No se puede usar esa misma combinación de método y ruta para el CRUD:
+el líder del Gateway debe publicar rutas CRUD distintas antes de habilitar la
+consulta y creación de pendientes al iniciar.
 
 ### Persistencia propia de Viajes
 

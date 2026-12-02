@@ -104,6 +104,22 @@ class GatewaySimulado:
 
         if method == "POST" and path == "/cuentas/liquidaciones":
             body = self._json(request)
+            if "viajeId" in body:
+                self.liquidaciones.append(body)
+                if "liquidacion" in self.fallos:
+                    return self._no_disponible(request)
+                return self._respuesta(
+                    request,
+                    200,
+                    {
+                        "viajeId": body["viajeId"],
+                        "tarifaBase": 3000,
+                        "recargo": 500,
+                        "descuento": 200,
+                        "total": 2800,
+                        "saldoRestante": 6200,
+                    },
+                )
             creada = {
                 "id": "liq-e2e",
                 **body,
@@ -174,24 +190,6 @@ class GatewaySimulado:
                 )
             self.viaje.update(self._json(request))
             return self._respuesta(request, 200, dict(self.viaje))
-
-        if method == "POST" and path == "/liquidacion/liquidaciones":
-            body = self._json(request)
-            self.liquidaciones.append(body)
-            if "liquidacion" in self.fallos:
-                return self._no_disponible(request)
-            return self._respuesta(
-                request,
-                200,
-                {
-                    "viajeId": body["viajeId"],
-                    "tarifaBase": 3000,
-                    "recargo": 500,
-                    "descuento": 200,
-                    "total": 2800,
-                    "saldoRestante": 6200,
-                },
-            )
 
         return self._respuesta(
             request,

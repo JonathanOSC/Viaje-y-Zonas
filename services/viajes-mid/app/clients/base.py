@@ -18,6 +18,7 @@ al invocar nuestros servicios. Enviarla seria exponer un secreto interno
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Mapping, Optional
 
@@ -25,6 +26,9 @@ import httpx
 
 from core.config import settings
 from core.errors import IntegrationError
+
+
+logger = logging.getLogger(__name__)
 
 
 class GatewayAuth:
@@ -66,7 +70,21 @@ class GatewayAuth:
                 },
                 timeout=settings.http_timeout_s,
             )
+        except httpx.TimeoutException as exc:
+            logger.warning(
+                "Timeout al solicitar token al gateway.",
+                extra={"tipo_error": type(exc).__name__},
+            )
+            raise IntegrationError(
+                codigo="gateway_timeout",
+                mensaje="El gateway no respondio a tiempo al solicitar el token",
+                status=504,
+            ) from exc
         except httpx.HTTPError as exc:
+            logger.error(
+                "Fallo de red al solicitar token al gateway.",
+                extra={"tipo_error": type(exc).__name__},
+            )
             raise IntegrationError(
                 codigo="gateway_no_disponible",
                 mensaje="No se pudo contactar el gateway para obtener el token",
@@ -74,7 +92,27 @@ class GatewayAuth:
             ) from exc
 
         if resp.status_code != 200:
-            # No se filtra el cuerpo del gateway (podria traer detalles sensibles).
+            try:
+                oauth_error = resp.json().get("error")
+            except (ValueError, AttributeError):
+                oauth_error = None
+
+            if resp.status_code == 400 and oauth_error == "invalid_scope":
+                raise IntegrationError(
+                    codigo="alcance_token_invalido",
+                    mensaje="El gateway no permite uno o mas scopes solicitados",
+                    status=502,
+                    detalle={"error": oauth_error},
+                )
+            if resp.status_code == 401 and oauth_error == "invalid_client":
+                raise IntegrationError(
+                    codigo="credenciales_gateway_invalidas",
+                    mensaje="El gateway rechazo las credenciales del cliente",
+                    status=502,
+                    detalle={"error": oauth_error},
+                )
+
+            # No se filtra el cuerpo completo del gateway.
             raise IntegrationError(
                 codigo="token_rechazado",
                 mensaje="El gateway rechazo la solicitud de token",

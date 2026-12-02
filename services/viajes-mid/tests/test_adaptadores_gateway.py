@@ -125,8 +125,65 @@ def test_token_fallido_se_traduce_sin_filtrar_cuerpo():
     with client:
         with pytest.raises(IntegrationError) as exc:
             auth.get_token()
-    assert exc.value.codigo == "token_rechazado"
+    assert exc.value.codigo == "credenciales_gateway_invalidas"
     assert exc.value.status == 502
+
+
+def test_timeout_al_pedir_token_se_distingue_de_fallo_de_conexion():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("timeout simulado", request=request)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    auth = GatewayAuth(client)
+    with client:
+        with pytest.raises(IntegrationError) as exc:
+            auth.get_token()
+
+    assert exc.value.codigo == "gateway_timeout"
+    assert exc.value.status == 504
+
+
+def test_scope_no_concedido_se_informa_sin_filtrar_detalle_remoto():
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                400,
+                json={
+                    "error": "invalid_scope",
+                    "error_description": "detalle remoto que no se debe exponer",
+                },
+            )
+        )
+    )
+    auth = GatewayAuth(client)
+    with client:
+        with pytest.raises(IntegrationError) as exc:
+            auth.get_token()
+
+    assert exc.value.codigo == "alcance_token_invalido"
+    assert exc.value.detalle == {"error": "invalid_scope"}
+    assert "detalle remoto" not in str(exc.value.detalle)
+
+
+def test_credenciales_rechazadas_se_informan_sin_exponer_respuesta():
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                401,
+                json={
+                    "error": "invalid_client",
+                    "error_description": "no exponer esta descripcion",
+                },
+            )
+        )
+    )
+    auth = GatewayAuth(client)
+    with client:
+        with pytest.raises(IntegrationError) as exc:
+            auth.get_token()
+
+    assert exc.value.codigo == "credenciales_gateway_invalidas"
+    assert exc.value.detalle == {"error": "invalid_client"}
 
 
 # --------------------------------------------------------------------------
@@ -177,7 +234,7 @@ def test_403_no_reintenta():
     auth = GatewayAuth(client)
     cuentas_mid = CuentasMidClient(client, auth)
     with client:
-        sim.responder("POST", "/liquidacion/liquidaciones", [
+        sim.responder("POST", "/cuentas/liquidaciones", [
             httpx.Response(403),
             httpx.Response(200, json={"total": 1}),  # no deberia alcanzarse
         ])
@@ -187,7 +244,7 @@ def test_403_no_reintenta():
     assert exc.value.codigo == "sin_alcance"
     assert exc.value.status == 403
     # Un unico intento: 403 no se reintenta.
-    assert len(_peticiones_a(sim, "/liquidacion/liquidaciones")) == 1
+    assert len(_peticiones_a(sim, "/cuentas/liquidaciones")) == 1
 
 
 # --------------------------------------------------------------------------
@@ -282,23 +339,8 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
     with client:
         sim.responder("GET", "/cuentas/usuarios/u1/billetera", [httpx.Response(200, json={"saldo": 1})])
         sim.responder(
-            "GET",
-            "/cuentas/usuarios/u1/liquidaciones",
-            [httpx.Response(200, json=[])],
-        )
-        sim.responder(
             "POST",
             "/cuentas/liquidaciones",
-            [httpx.Response(201, json={
-                "id": "liq-1",
-                "cedula": "u1",
-                "referencia": "via-1",
-                "estado": "pendiente",
-            })],
-        )
-        sim.responder(
-            "POST",
-            "/liquidacion/liquidaciones",
             [httpx.Response(200, json={"total": 1})],
         )
         sim.responder("GET", "/flota/vehiculos/v1", [httpx.Response(200, json={"estado": "disponible", "bateriaPct": 9})])
@@ -311,8 +353,6 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
         )
 
         cuentas.obtener_billetera("u1")
-        cuentas.listar_liquidaciones("u1")
-        cuentas.crear_liquidacion("u1", "via-1")
         cuentas_mid.liquidar("via-1")
         flota.obtener_vehiculo("v1")
         flota.cambiar_estado("v1", "en_viaje")
@@ -327,9 +367,7 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
     rutas = {(p.method, p.url.path) for p in sim.peticiones if p.url.path != "/token"}
     assert rutas == {
         ("GET", "/cuentas/usuarios/u1/billetera"),
-        ("GET", "/cuentas/usuarios/u1/liquidaciones"),
         ("POST", "/cuentas/liquidaciones"),
-        ("POST", "/liquidacion/liquidaciones"),
         ("GET", "/flota/vehiculos/v1"),
         ("PATCH", "/flota/vehiculos/v1/estado"),
         ("GET", "/flota/localidades/verificar"),
@@ -343,9 +381,9 @@ def test_liquidar_envia_viajeId_en_el_cuerpo():
     sim = GatewaySimulado()
     client, auth, _, _, _ = construir(sim)
     with client:
-        sim.responder("POST", "/liquidacion/liquidaciones", [httpx.Response(200, json={"total": 1})])
+        sim.responder("POST", "/cuentas/liquidaciones", [httpx.Response(200, json={"total": 1})])
         CuentasMidClient(client, auth).liquidar("via-42")
-    cuerpo = json.loads(_peticiones_a(sim, "/liquidacion/liquidaciones")[0].content)
+    cuerpo = json.loads(_peticiones_a(sim, "/cuentas/liquidaciones")[0].content)
     assert cuerpo == {"viajeId": "via-42"}
 
 
