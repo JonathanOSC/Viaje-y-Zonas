@@ -6,6 +6,8 @@ No almacena datos propios de usuarios, billeteras ni vehículos.
 
 from __future__ import annotations
 
+import logging
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +15,17 @@ from pathlib import Path
 _APP_DIR = Path(__file__).resolve().parent
 if str(_APP_DIR) not in sys.path:
     sys.path.insert(0, str(_APP_DIR))
+
+# Observabilidad: enviar los logs de la app a stdout para que el orquestador
+# (Azure Container Apps) los recoja. Sin esto, los logger.warning/error de los
+# adaptadores no se veían, solo las líneas de acceso de uvicorn. El nivel se
+# controla con LOG_LEVEL (por defecto INFO). No se tocan los loggers de uvicorn.
+_LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+logging.basicConfig(
+    level=getattr(logging, _LOG_LEVEL, logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    stream=sys.stdout,
+)
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -75,11 +88,25 @@ async def manejar_validacion(
     )
 
 
+_logger = logging.getLogger("viajes-mid")
+
+
 @app.exception_handler(IntegrationError)
 async def manejar_error_integracion(
-    _request: Request,
+    request: Request,
     exc: IntegrationError,
 ) -> JSONResponse:
+    # Observabilidad: registrar qué dependencia falló y con qué código antes de
+    # devolver el 503 genérico. Incluye el traceback para ver la URL/causa real.
+    _logger.error(
+        "IntegrationError al llamar una dependencia: codigo=%s status=%s detalle=%s ruta=%s %s",
+        exc.codigo,
+        getattr(exc, "status", "?"),
+        getattr(exc, "detalle", {}),
+        request.method,
+        request.url.path,
+        exc_info=True,
+    )
     return JSONResponse(
         status_code=503,
         content={
