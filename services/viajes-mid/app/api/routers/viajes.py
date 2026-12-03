@@ -10,9 +10,13 @@ adaptadores (`clients/`) via `IntegrationError`, y el servicio la convierte en
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Iterator
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
+
+from core.config import settings
 
 from schemas import (
     FinalizarViajeRequest,
@@ -22,7 +26,40 @@ from schemas import (
 )
 from services.viaje_service import ViajeService
 
-router = APIRouter(tags=["viajes-mid"])
+# Valores de ejemplo que no cuentan como secreto configurado.
+_SECRETOS_DE_EJEMPLO = {"", "replace-me"}
+
+
+def verificar_secreto_gateway(
+    x_gateway_secret: Annotated[
+        Optional[str], Header(alias="X-Gateway-Secret")
+    ] = None,
+) -> None:
+    """Rechaza con 401 las peticiones sin el `X-Gateway-Secret` del gateway.
+
+    Solo se exige si el secreto está configurado (`GATEWAY_SECRET` o
+    `VIAJES_MID_GATEWAY_SECRET`); `/health` queda siempre público.
+    """
+    esperado = settings.gateway_secret.strip()
+    if esperado in _SECRETOS_DE_EJEMPLO:
+        return
+    if x_gateway_secret is None or not secrets.compare_digest(
+        x_gateway_secret.encode("utf-8"), esperado.encode("utf-8")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "codigo": "no_autorizado",
+                "mensaje": "La cabecera X-Gateway-Secret está ausente o no es válida.",
+                "detalle": {},
+            },
+        )
+
+
+router = APIRouter(
+    tags=["viajes-mid"],
+    dependencies=[Depends(verificar_secreto_gateway)],
+)
 
 
 def get_service() -> Iterator[ViajeService]:
