@@ -43,12 +43,24 @@ class GatewayAuth:
         self._client = client
         self._token: Optional[str] = None
         self._expira_en: float = 0.0  # epoch (segundos) de vencimiento efectivo
+        # True cuando el gateway respondio 404 en la ruta de token: no usa OAuth2.
+        self._sin_oauth = False
+
+    @property
+    def habilitado(self) -> bool:
+        """El gateway usa OAuth2 si hay ruta de token y no respondio 404."""
+        return bool(settings.gateway_token_url.strip()) and not self._sin_oauth
 
     def _vigente(self) -> bool:
         return bool(self._token) and time.monotonic() < self._expira_en
 
-    def get_token(self, *, forzar: bool = False) -> str:
-        """Devuelve un token valido; pide uno nuevo si expiro o si `forzar`."""
+    def get_token(self, *, forzar: bool = False) -> Optional[str]:
+        """Devuelve un token valido, o None si el gateway no usa OAuth2.
+
+        Pide uno nuevo si expiro o si `forzar`.
+        """
+        if not self.habilitado:
+            return None
         if not forzar and self._vigente():
             return self._token  # type: ignore[return-value]
         return self._solicitar_token()
@@ -58,7 +70,7 @@ class GatewayAuth:
         self._token = None
         self._expira_en = 0.0
 
-    def _solicitar_token(self) -> str:
+    def _solicitar_token(self) -> Optional[str]:
         try:
             resp = self._client.post(
                 settings.gateway_token_url,
@@ -90,6 +102,16 @@ class GatewayAuth:
                 mensaje="No se pudo contactar el gateway para obtener el token",
                 status=503,
             ) from exc
+
+        if resp.status_code == 404:
+            # El gateway no publica una ruta de token (p. ej. Azure API
+            # Management sin OAuth2): se sigue sin Bearer.
+            logger.warning(
+                "El gateway no tiene ruta de token (404); se continua sin OAuth2."
+            )
+            self._sin_oauth = True
+            self.invalidar()
+            return None
 
         if resp.status_code != 200:
             try:
@@ -182,13 +204,18 @@ class BaseGatewayClient:
 
         while True:
             token = self._auth.get_token()
+            headers: dict[str, str] = {}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            if settings.gateway_subscription_key:
+                headers["Ocp-Apim-Subscription-Key"] = settings.gateway_subscription_key
             try:
                 resp = self._client.request(
                     metodo,
                     url,
                     params=params,
                     json=json,
-                    headers={"Authorization": f"Bearer {token}"},
+                    headers=headers,
                     timeout=settings.http_timeout_s,
                 )
             except httpx.TimeoutException as exc:
@@ -222,7 +249,8 @@ class BaseGatewayClient:
 
             if codigo == 401:
                 # Token vencido o invalido: renovar y reintentar una sola vez.
-                if ya_renovo_por_401:
+                # Sin OAuth2 no hay token que renovar.
+                if ya_renovo_por_401 or not self._auth.habilitado:
                     raise IntegrationError(
                         codigo="no_autorizado",
                         mensaje="El gateway rechazo el token tras renovarlo",

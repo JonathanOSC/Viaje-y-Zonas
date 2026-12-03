@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -63,7 +63,21 @@ class Settings(BaseSettings):
     gateway_url: str = "https://rodar-api-gateway.azure-api.net"
     gateway_client_id: str = "mid-viajes"
     gateway_client_secret: str = "replace-me"
-    gateway_token_url: str = "https://rodar-api-gateway.azure-api.net/token"
+    # Vacío = el gateway no usa OAuth2 (el API Management actual del clúster no
+    # tiene ruta /token): no se pide token ni se envía `Authorization`. Si se
+    # configura y el gateway responde 404 en esa ruta, se trata igual.
+    gateway_token_url: str = ""
+    # Llave de suscripción de Azure API Management (`Ocp-Apim-Subscription-Key`).
+    # Solo se envía si se configura (cuando el líder del gateway active suscripciones).
+    gateway_subscription_key: str = ""
+
+    # Secreto que el gateway agrega como `X-Gateway-Secret` al llamar a este MID.
+    # Si está vacío (o es un valor de ejemplo) no se exige, para no romper
+    # despliegues que aún no lo configuran.
+    gateway_secret: str = Field(
+        default="",
+        validation_alias=AliasChoices("VIAJES_MID_GATEWAY_SECRET", "GATEWAY_SECRET"),
+    )
 
     # Alcances solicitados al Gateway.
     # NOTA: 'viajes:leer' y 'zonas:leer' deben estar concedidos a la cuenta
@@ -99,8 +113,16 @@ class Settings(BaseSettings):
     # SERVICIOS INTEGRADOS A TRAVÉS DEL GATEWAY
     # --------------------------------------------------------
 
+    # Prefijos publicados en el API Management del clúster
+    # (https://rodar-api-gateway.azure-api.net):
+    #   /cuentas      -> CRUD de Cuentas (billetera, liquidaciones pendientes)
+    #   /liquidacion  -> MID de Cuentas (POST /liquidaciones con viajeId)
+    #   /flota        -> CRUD de Flota
+    #   /viajes       -> CRUD propio de Viajes y zonas (/viajes, /zonas)
     cuentas_url: str = "https://rodar-api-gateway.azure-api.net/cuentas"
+    cuentas_mid_url: str = "https://rodar-api-gateway.azure-api.net/liquidacion"
     flota_url: str = "https://rodar-api-gateway.azure-api.net/flota"
+    viajes_url: str = "https://rodar-api-gateway.azure-api.net/viajes"
 
     @property
     def token_scope_normalizado(self) -> str:
