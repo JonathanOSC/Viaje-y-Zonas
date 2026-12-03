@@ -102,8 +102,13 @@ class GatewaySimulado:
         if method == "GET" and path == f"/cuentas/usuarios/{USUARIO_ID}/liquidaciones":
             return self._respuesta(request, 200, list(self.liquidaciones_crud))
 
-        if method == "POST" and path == "/cuentas/liquidaciones":
+        if method == "POST" and path in {
+            "/cuentas/liquidaciones",
+            "/liquidacion/liquidaciones",
+        }:
             body = self._json(request)
+            # El cobro (viajeId) va al MID de Cuentas; la pendiente, al CRUD.
+            assert ("viajeId" in body) == (path == "/liquidacion/liquidaciones")
             if "viajeId" in body:
                 self.liquidaciones.append(body)
                 if "liquidacion" in self.fallos:
@@ -144,7 +149,7 @@ class GatewaySimulado:
                 return self._no_disponible(request)
             return self._respuesta(request, 200, dict(self.localidad))
 
-        if method == "POST" and path == "/viajes":
+        if method == "POST" and path == "/viajes/viajes":
             body = self._json(request)
             self.viaje = {
                 "id": VIAJE_ID,
@@ -172,7 +177,7 @@ class GatewaySimulado:
                 },
             )
 
-        if method == "GET" and path == f"/viajes/{VIAJE_ID}":
+        if method == "GET" and path == f"/viajes/viajes/{VIAJE_ID}":
             if self.viaje is None:
                 return self._respuesta(
                     request,
@@ -181,7 +186,7 @@ class GatewaySimulado:
                 )
             return self._respuesta(request, 200, dict(self.viaje))
 
-        if method == "PATCH" and path == f"/viajes/{VIAJE_ID}":
+        if method == "PATCH" and path == f"/viajes/viajes/{VIAJE_ID}":
             if self.viaje is None:
                 return self._respuesta(
                     request,
@@ -348,8 +353,8 @@ def test_flujo_e2e_iniciar_consultar_y_finalizar(
     assert gateway.viaje["estado"] == "finalizado"
     assert gateway.viaje["minutos"] == respuesta["minutos"]
     assert gateway.liquidaciones == [{"viajeId": str(VIAJE_ID)}]
-    assert ("GET", f"/viajes/{VIAJE_ID}") in gateway.llamadas
-    assert ("PATCH", f"/viajes/{VIAJE_ID}") in gateway.llamadas
+    assert ("GET", f"/viajes/viajes/{VIAJE_ID}") in gateway.llamadas
+    assert ("PATCH", f"/viajes/viajes/{VIAJE_ID}") in gateway.llamadas
 
 
 def test_flujo_e2e_degrada_dependencias_y_conserva_el_cierre(
