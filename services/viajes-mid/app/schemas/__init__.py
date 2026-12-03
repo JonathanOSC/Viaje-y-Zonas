@@ -85,8 +85,18 @@ class LiquidacionFinalizacionResponse(BaseModel):
     detalle: dict | None = None
 
 
+class DireccionDestino(BaseModel):
+    """Dirección legible del destino según Nominatim (API de tercero)."""
+
+    estado: Literal["resuelta", "no_encontrada", "degradada"]
+    direccion: str | None = None
+    atribucion: str | None = None
+
+
 class FinalizarViajeResponse(BaseModel):
     """Respuesta de finalizar: diferencia viaje, Flota y liquidación (Issue #8)."""
+
+    model_config = ConfigDict(populate_by_name=True)
 
     viaje: dict
     multa: bool = False
@@ -94,9 +104,13 @@ class FinalizarViajeResponse(BaseModel):
     flota: ActualizacionVehiculoResponse
     liquidacion: LiquidacionFinalizacionResponse
     advertencias: list[str] = []
+    direccion_destino: DireccionDestino | None = Field(
+        default=None, alias="direccionDestino"
+    )
 
 
 __all__ = [
+    "DireccionDestino",
     "IniciarViajeRequest",
     "GeoJsonPoint",
     "ViajeResumen",

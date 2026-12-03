@@ -26,6 +26,32 @@ from schemas import GeoJsonPoint, ViajeResumen
 
 logger = logging.getLogger(__name__)
 
+# API de tercero (Nominatim): una sola instancia por proceso para compartir la
+# caché y el límite de una petición por segundo entre peticiones.
+_geocodificador_compartido: Any = None
+
+_ESTADOS_DIRECCION = {
+    "resolved": "resuelta",
+    "not_found": "no_encontrada",
+    "degraded": "degradada",
+}
+
+
+def _geocodificador_por_defecto() -> Any:
+    global _geocodificador_compartido
+    if _geocodificador_compartido is None:
+        try:
+            from app.integrations.nominatim import NominatimAdapter
+
+            _geocodificador_compartido = NominatimAdapter()
+        except Exception as exc:  # configuración ausente: se sigue sin dirección
+            logger.warning(
+                "Nominatim no está configurado; se finaliza sin dirección legible.",
+                extra={"tipo_error": type(exc).__name__},
+            )
+            return None
+    return _geocodificador_compartido
+
 
 class ViajeService:
     def __init__(
@@ -35,9 +61,12 @@ class ViajeService:
         flota: Optional[FlotaClient] = None,
         viajes: Optional[ViajesClient] = None,
         client: Optional[httpx.Client] = None,
+        geocodificador: Any = None,
     ):
         self._http: Optional[httpx.Client] = None
         self._owns_http = False
+        # Con clientes inyectados (pruebas) solo se geocodifica si se inyecta uno.
+        self.geocodificador = geocodificador
 
         if cuentas is not None and flota is not None and viajes is not None:
             if cuentas_mid is None:
@@ -56,6 +85,8 @@ class ViajeService:
         self.cuentas_mid = cuentas_mid or CuentasMidClient(self._http, auth)
         self.flota = flota or flota_default
         self.viajes = viajes or ViajesClient(self._http, auth)
+        if self.geocodificador is None:
+            self.geocodificador = _geocodificador_por_defecto()
 
     def close(self) -> None:
         if self._owns_http and self._http is not None:
@@ -354,8 +385,15 @@ class ViajeService:
                     "mensaje": exc.mensaje,
                 }
 
-        # 8. Respuesta que diferencia viaje, actualización de Flota y liquidación.
+        # 8. Dirección legible del destino (API de tercero, Nominatim). Nunca
+        #    bloquea el cierre: si falla, se informa degradada.
+        direccion_destino = self._direccion_destino(lat, lng)
+        if direccion_destino is not None and direccion_destino["estado"] == "degradada":
+            advertencias.append("direccion_no_disponible")
+
+        # 9. Respuesta que diferencia viaje, actualización de Flota y liquidación.
         return {
+            "direccionDestino": direccion_destino,
             "viaje": viaje_finalizado,
             "multa": multa,
             "minutos": minutos,
@@ -370,6 +408,23 @@ class ViajeService:
                 "detalle": liquidacion if liquidacion_estado != "liquidada" else None,
             },
             "advertencias": advertencias,
+        }
+
+    def _direccion_destino(self, lat: float, lng: float) -> Optional[dict[str, Any]]:
+        if self.geocodificador is None:
+            return None
+        try:
+            resultado = self.geocodificador.reverse(lat, lng)
+        except Exception as exc:
+            logger.warning(
+                "No se pudo obtener la dirección del destino.",
+                extra={"incidencia": "direccion_no_disponible", "tipo_error": type(exc).__name__},
+            )
+            return {"estado": "degradada", "direccion": None, "atribucion": None}
+        return {
+            "estado": _ESTADOS_DIRECCION.get(resultado.status, "degradada"),
+            "direccion": resultado.display_name,
+            "atribucion": resultado.attribution,
         }
 
     # ----------------------------------------------------------------------

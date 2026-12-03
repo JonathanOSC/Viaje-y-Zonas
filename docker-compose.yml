@@ -101,13 +101,18 @@ services:
     environment:
       # URLs de dependencias inyectadas por entorno (nada escrito en duro).
       GATEWAY_URL: ${GATEWAY_URL:-https://rodar-api-gateway.azure-api.net}
-      GATEWAY_TOKEN_URL: ${GATEWAY_TOKEN_URL:-https://rodar-api-gateway.azure-api.net/token}
+      # Vacío: el API Management del clúster no usa OAuth2.
+      GATEWAY_TOKEN_URL: ${GATEWAY_TOKEN_URL:-}
+      GATEWAY_SUBSCRIPTION_KEY: ${GATEWAY_SUBSCRIPTION_KEY:-}
+      VIAJES_MID_GATEWAY_SECRET: ${VIAJES_MID_GATEWAY_SECRET:-}
       GATEWAY_CLIENT_ID: ${GATEWAY_CLIENT_ID:-mid-viajes}
       GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-replace-me}
       TOKEN_SCOPE: ${TOKEN_SCOPE:-usuarios:leer billetera:escribir vehiculos:leer vehiculos:escribir viajes:leer viajes:escribir zonas:leer}
       HTTP_TIMEOUT_S: ${HTTP_TIMEOUT_S:-15}
       CUENTAS_URL: ${CUENTAS_URL:-https://rodar-api-gateway.azure-api.net/cuentas}
       FLOTA_URL: ${FLOTA_URL:-https://rodar-api-gateway.azure-api.net/flota}
+      CUENTAS_MID_URL: ${CUENTAS_MID_URL:-https://rodar-api-gateway.azure-api.net/liquidacion}
+      VIAJES_URL: ${VIAJES_URL:-https://rodar-api-gateway.azure-api.net/viajes}
       # API de tercero Nominatim (Issue #9): el Settings del MID los exige.
       NOMINATIM_BASE_URL: ${NOMINATIM_BASE_URL:-https://nominatim.openstreetmap.org}
       NOMINATIM_USER_AGENT: "${NOMINATIM_USER_AGENT:-Viajes-y-Zonas-MID/1.0 (contact: https://github.com/JonathanOSC/Viaje-y-Zonas/issues)}"

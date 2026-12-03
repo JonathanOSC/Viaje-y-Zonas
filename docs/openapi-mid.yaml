@@ -295,6 +295,20 @@ components:
         advertencias:
           type: array
           items: { $ref: '#/components/schemas/Advertencia' }
+        direccionDestino:
+          $ref: '#/components/schemas/DireccionDestino'
+    DireccionDestino:
+      type: object
+      description: >-
+        Dirección legible del destino según Nominatim (OpenStreetMap), API de
+        tercero. Plan de degradación: si Nominatim no responde (espera 3 s, 2
+        reintentos, caché 24 h), el viaje igual finaliza, el estado es
+        `degradada` y se agrega la advertencia `direccion_no_disponible`.
+      required: [estado]
+      properties:
+        estado: { type: string, enum: [resuelta, no_encontrada, degradada] }
+        direccion: { type: string, nullable: true }
+        atribucion: { type: string, nullable: true }
     Error:
       type: object
       required: [codigo, mensaje]

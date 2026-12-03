@@ -293,3 +293,53 @@ def test_bateria_estimada_se_acota_y_es_entero():
     bateria = kwargs["bateria_pct"]
     assert isinstance(bateria, int)
     assert 0 <= bateria <= 100  # 3 - 10*0.5 = -2 -> acotado a 0
+
+
+# --------------------------------------------------------------------------
+# API de tercero (Nominatim): dirección legible del destino, sin bloquear.
+# --------------------------------------------------------------------------
+
+class _Resultado:
+    def __init__(self, status, display_name=None, attribution=None):
+        self.status, self.display_name, self.attribution = status, display_name, attribution
+
+
+class GeocodificadorFake:
+    def __init__(self, resultado=None, error=None):
+        self.resultado, self.error, self.llamadas = resultado, error, []
+
+    def reverse(self, lat, lon):
+        self.llamadas.append((lat, lon))
+        if self.error:
+            raise self.error
+        return self.resultado
+
+
+def _service_con_geocodificador(geo):
+    cuentas = CuentasFake()
+    return ViajeService(
+        cuentas=cuentas, cuentas_mid=cuentas, flota=FlotaFake(), viajes=ViajesFake(),
+        geocodificador=geo,
+    )
+
+
+def test_finalizar_incluye_la_direccion_del_destino():
+    geo = GeocodificadorFake(_Resultado("resolved", "Calle 145, Suba, Bogotá", "© OpenStreetMap"))
+    resp = _service_con_geocodificador(geo).finalizar_viaje("42", LAT, LNG)
+
+    assert resp["direccionDestino"] == {
+        "estado": "resuelta",
+        "direccion": "Calle 145, Suba, Bogotá",
+        "atribucion": "© OpenStreetMap",
+    }
+    assert geo.llamadas == [(LAT, LNG)]
+    assert "direccion_no_disponible" not in resp["advertencias"]
+
+
+def test_si_nominatim_falla_el_viaje_igual_finaliza_y_se_advierte():
+    geo = GeocodificadorFake(error=RuntimeError("caido"))
+    resp = _service_con_geocodificador(geo).finalizar_viaje("42", LAT, LNG)
+
+    assert resp["direccionDestino"]["estado"] == "degradada"
+    assert "direccion_no_disponible" in resp["advertencias"]
+    assert resp["liquidacion"]["estado"] == "liquidada"

@@ -234,7 +234,7 @@ def test_403_no_reintenta():
     auth = GatewayAuth(client)
     cuentas_mid = CuentasMidClient(client, auth)
     with client:
-        sim.responder("POST", "/cuentas/liquidaciones", [
+        sim.responder("POST", "/liquidacion/liquidaciones", [
             httpx.Response(403),
             httpx.Response(200, json={"total": 1}),  # no deberia alcanzarse
         ])
@@ -244,7 +244,7 @@ def test_403_no_reintenta():
     assert exc.value.codigo == "sin_alcance"
     assert exc.value.status == 403
     # Un unico intento: 403 no se reintenta.
-    assert len(_peticiones_a(sim, "/cuentas/liquidaciones")) == 1
+    assert len(_peticiones_a(sim, "/liquidacion/liquidaciones")) == 1
 
 
 # --------------------------------------------------------------------------
@@ -340,7 +340,7 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
         sim.responder("GET", "/cuentas/usuarios/u1/billetera", [httpx.Response(200, json={"saldo": 1})])
         sim.responder(
             "POST",
-            "/cuentas/liquidaciones",
+            "/liquidacion/liquidaciones",
             [httpx.Response(200, json={"total": 1})],
         )
         sim.responder("GET", "/flota/vehiculos/v1", [httpx.Response(200, json={"estado": "disponible", "bateriaPct": 9})])
@@ -348,7 +348,7 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
         sim.responder("GET", "/flota/localidades/verificar", [httpx.Response(200, json={"localidad": "x"})])
         sim.responder(
             "POST",
-            "/viajes",
+            "/viajes/viajes",
             [httpx.Response(201, json={"id": 1, "estado": "iniciado"})],
         )
 
@@ -367,11 +367,11 @@ def test_rutas_publicas_coinciden_con_el_contrato_del_gateway():
     rutas = {(p.method, p.url.path) for p in sim.peticiones if p.url.path != "/token"}
     assert rutas == {
         ("GET", "/cuentas/usuarios/u1/billetera"),
-        ("POST", "/cuentas/liquidaciones"),
+        ("POST", "/liquidacion/liquidaciones"),
         ("GET", "/flota/vehiculos/v1"),
         ("PATCH", "/flota/vehiculos/v1/estado"),
         ("GET", "/flota/localidades/verificar"),
-        ("POST", "/viajes"),
+        ("POST", "/viajes/viajes"),
     }
     token_payload = parse_qs(_peticiones_a(sim, "/token")[0].content.decode())
     assert "viajes:escribir" in token_payload["scope"][0].split()
@@ -381,9 +381,9 @@ def test_liquidar_envia_viajeId_en_el_cuerpo():
     sim = GatewaySimulado()
     client, auth, _, _, _ = construir(sim)
     with client:
-        sim.responder("POST", "/cuentas/liquidaciones", [httpx.Response(200, json={"total": 1})])
+        sim.responder("POST", "/liquidacion/liquidaciones", [httpx.Response(200, json={"total": 1})])
         CuentasMidClient(client, auth).liquidar("via-42")
-    cuerpo = json.loads(_peticiones_a(sim, "/cuentas/liquidaciones")[0].content)
+    cuerpo = json.loads(_peticiones_a(sim, "/liquidacion/liquidaciones")[0].content)
     assert cuerpo == {"viajeId": "via-42"}
 
 
@@ -449,7 +449,7 @@ def test_crear_viaje_envia_el_origen_y_la_fecha_al_crud_interno():
     with client:
         sim.responder(
             "POST",
-            "/viajes",
+            "/viajes/viajes",
             [httpx.Response(201, json={"id": 42, "estado": "iniciado"})],
         )
         viajes.crear_viaje(
@@ -459,10 +459,94 @@ def test_crear_viaje_envia_el_origen_y_la_fecha_al_crud_interno():
             origen={"type": "Point", "coordinates": [-74.0721, 4.711]},
         )
 
-    peticion = _peticiones_a(sim, "/viajes")[0]
+    peticion = _peticiones_a(sim, "/viajes/viajes")[0]
     assert json.loads(peticion.content) == {
         "usuarioId": "1000000002",
         "vehiculoId": "veh-0001",
         "inicioEn": "2026-11-30T18:00:00+00:00",
         "origen": {"type": "Point", "coordinates": [-74.0721, 4.711]},
+    }
+
+
+# --------------------------------------------------------------------------
+# Gateway sin OAuth2 (Azure API Management del clúster): sin token ni Bearer.
+# --------------------------------------------------------------------------
+
+def test_sin_ruta_de_token_no_pide_token_ni_envia_bearer(monkeypatch):
+    monkeypatch.setattr(settings, "gateway_token_url", "")
+    sim = GatewaySimulado()
+    client, _, cuentas, _, _ = construir(sim)
+    with client:
+        cuentas.obtener_billetera("u1")
+
+    assert _peticiones_a(sim, "/token") == []
+    llamada = _peticiones_a(sim, "/cuentas/usuarios/u1/billetera")[0]
+    assert "Authorization" not in llamada.headers
+
+
+def test_token_404_se_interpreta_como_gateway_sin_oauth():
+    llamadas: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        llamadas.append(request)
+        if request.url.path == "/token":
+            return httpx.Response(404, json={"statusCode": 404})
+        return httpx.Response(200, json={"saldo": 9000})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    auth = GatewayAuth(client)
+    cuentas = CuentasClient(client, auth)
+    with client:
+        cuentas.obtener_billetera("u1")
+        cuentas.obtener_billetera("u1")
+
+    # Un solo intento de token; luego se sigue sin Bearer.
+    assert [r.url.path for r in llamadas].count("/token") == 1
+    negocio = [r for r in llamadas if r.url.path != "/token"]
+    assert len(negocio) == 2
+    assert all("Authorization" not in r.headers for r in negocio)
+
+
+def test_401_sin_oauth_no_reintenta(monkeypatch):
+    llamadas: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        llamadas.append(request)
+        return httpx.Response(401)
+
+    monkeypatch.setattr(settings, "gateway_token_url", "")
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    auth = GatewayAuth(client)
+    with client:
+        with pytest.raises(IntegrationError) as exc:
+            CuentasClient(client, auth).obtener_billetera("u1")
+
+    assert exc.value.codigo == "no_autorizado"
+    assert len(llamadas) == 1
+
+
+def test_llave_de_suscripcion_se_envia_si_se_configura(monkeypatch):
+    monkeypatch.setattr(settings, "gateway_subscription_key", "llave-apim")
+    sim = GatewaySimulado()
+    client, _, _, flota, _ = construir(sim)
+    with client:
+        flota.obtener_vehiculo("v1")
+
+    llamada = _peticiones_a(sim, "/flota/vehiculos/v1")[0]
+    assert llamada.headers["Ocp-Apim-Subscription-Key"] == "llave-apim"
+
+
+def test_rutas_del_api_management():
+    sim = GatewaySimulado()
+    client, auth, _, _, viajes = construir(sim)
+    with client:
+        viajes.obtener_viaje("7")
+        viajes.verificar_zona(4.711, -74.072)
+        CuentasMidClient(client, auth).liquidar("7")
+
+    rutas = {(p.method, p.url.path) for p in sim.peticiones if p.url.path != "/token"}
+    assert rutas == {
+        ("GET", "/viajes/viajes/7"),
+        ("GET", "/viajes/zonas/verificar"),
+        ("POST", "/liquidacion/liquidaciones"),
     }

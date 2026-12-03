@@ -66,13 +66,18 @@ class CuentasClient(BaseGatewayClient):
 
 
 class CuentasMidClient(BaseGatewayClient):
-    """MID de liquidaciones de Cuentas, publicado por el Gateway bajo `/cuentas`."""
+    """MID de liquidaciones de Cuentas, publicado por el Gateway bajo `/liquidacion`.
+
+    Ojo: `POST /cuentas/liquidaciones` va al CRUD de Cuentas (crea la
+    liquidacion pendiente con `cedula` y `referencia`); el cobro lo hace el MID
+    de Cuentas en `POST /liquidacion/liquidaciones` con `viajeId`.
+    """
 
     def __init__(self, client: httpx.Client, auth: GatewayAuth):
-        super().__init__(client, auth, settings.cuentas_url)
+        super().__init__(client, auth, settings.cuentas_mid_url)
 
     def liquidar(self, viaje_id: str) -> dict[str, Any]:
-        """POST /cuentas/liquidaciones (scope billetera:escribir).
+        """POST /liquidacion/liquidaciones (scope billetera:escribir).
 
         Dispara la liquidacion del viaje en el MID de Cuentas. La `referencia`
         natural es el `viajeId`, para que reintentar no cobre dos veces.
@@ -128,10 +133,14 @@ class FlotaClient(BaseGatewayClient):
 
 
 class ViajesClient(BaseGatewayClient):
-    """Acceso interno al CRUD propio mediante el Gateway."""
+    """Acceso al CRUD propio mediante el Gateway, prefijo `/viajes`.
+
+    El gateway quita el prefijo: `/viajes/viajes/{id}` llega al CRUD como
+    `/viajes/{id}` y `/viajes/zonas/verificar` como `/zonas/verificar`.
+    """
 
     def __init__(self, client: httpx.Client, auth: GatewayAuth):
-        super().__init__(client, auth, settings.gateway_url)
+        super().__init__(client, auth, settings.viajes_url)
 
     def crear_viaje(
         self,
@@ -141,7 +150,7 @@ class ViajesClient(BaseGatewayClient):
         inicio_en: str,
         origen: dict[str, Any],
     ) -> dict[str, Any]:
-        """POST /viajes (scope viajes:escribir)."""
+        """POST /viajes/viajes en el gateway (scope viajes:escribir)."""
         return self.request(
             "POST",
             "/viajes",
@@ -154,7 +163,7 @@ class ViajesClient(BaseGatewayClient):
         )
 
     def obtener_viaje(self, viaje_id: str) -> dict[str, Any]:
-        """GET /viajes/{viaje_id} (scope viajes:leer)."""
+        """GET /viajes/viajes/{viaje_id} en el gateway (scope viajes:leer)."""
         return self.request("GET", f"/viajes/{quote(str(viaje_id), safe='')}")
 
     def finalizar_viaje(
@@ -189,7 +198,7 @@ class ViajesClient(BaseGatewayClient):
         Devuelve `{ "permitida": bool, "zonas": [{id, nombre, tipo}] }`.
         """
         return self.request(
-            "GET", "/viajes/zonas/verificar", params={"lat": lat, "lng": lng}
+            "GET", "/zonas/verificar", params={"lat": lat, "lng": lng}
         )
 
 

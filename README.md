@@ -296,7 +296,7 @@ El repositorio se encuentra en fase de desarrollo. La documentación establece c
 - Reserva atómica del vehículo en Flota.
 - Tarifa base, recargos y promociones descritos por el clúster.
 
-La API de terceros seleccionada por el grupo es **Nominatim (OpenStreetMap)**, aprobada para geocodificación inversa. El adaptador se encuentra aislado en `services/viajes-mid/app/integrations/`; su incorporación a un flujo de negocio del MID debe realizarse mediante la correspondiente orquestación.
+La API de terceros seleccionada por el grupo es **Nominatim (OpenStreetMap)**, aprobada para geocodificación inversa. El adaptador está en `services/viajes-mid/app/integrations/` y lo usa `POST /viajes/{id}/finalizar` para devolver `direccionDestino` (dirección legible del punto final); si Nominatim falla, el viaje igual finaliza y se advierte `direccion_no_disponible`.
 
 Antes de implementar las reglas definitivas deben acordarse el redondeo exacto de minutos, el cuerpo definitivo de liquidación, la exposición interna de `POST /viajes`, los scopes y credenciales del Gateway y la administración de zonas.
 
@@ -330,7 +330,7 @@ La sustentación requiere que cada integrante pueda explicar y modificar los com
 
 ## Ficha técnica: Nominatim (OpenStreetMap)
 
-- **Decisión del grupo:** Nominatim fue aprobado para geocodificación inversa. Este cambio entrega el adaptador aislado; su invocación desde un flujo de negocio del MID queda para el issue o rama que implemente esa orquestación.
+- **Decisión del grupo:** Nominatim fue aprobado para geocodificación inversa. El MID lo invoca al finalizar un viaje (campo `direccionDestino`), sin bloquear el cierre si el proveedor falla.
 - **Nombre y enlace oficial:** Nominatim, servicio de geocodificación de OpenStreetMap. [API de reverse geocoding](https://nominatim.org/release-docs/latest/api/Reverse/) y [política de uso](https://operations.osmfoundation.org/policies/nominatim/).
 - **Finalidad y regla funcional:** resolver una coordenada GPS a un nombre de lugar y componentes de dirección para apoyar la presentación y trazabilidad del viaje. La respuesta identifica el objeto de OpenStreetMap más cercano; no es una dirección garantizada para el punto exacto ni reemplaza las geocercas de PostGIS o Flota.
 - **Datos que consume el MID:** latitud y longitud WGS84 del punto consultado. El adaptador solicita a Nominatim un nombre legible y componentes de dirección; no envía identificadores de usuario, viajes ni otros datos personales.
