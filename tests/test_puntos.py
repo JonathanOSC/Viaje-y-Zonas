@@ -67,14 +67,24 @@ PUNTOS_PRUEBA = [
 ]
 
 
+def _verificar(zona_repo, lat: float, lng: float) -> Dict[str, Any]:
+    """Normaliza la respuesta del repositorio al contrato {permitida, zonas}.
+
+    `ZonaRepository.verificar` devuelve `zonas` como objetos `ZonaResumen`; aquí
+    se exponen como dicts para poder leer `nombre`/`tipo` de forma uniforme.
+    """
+    resultado = zona_repo.verificar(lat, lng)
+    zonas = [
+        z if isinstance(z, dict) else {"id": z.id, "nombre": z.nombre, "tipo": z.tipo}
+        for z in resultado["zonas"]
+    ]
+    return {"permitida": resultado["permitida"], "zonas": zonas}
+
+
 @pytest.mark.parametrize("caso", PUNTOS_PRUEBA)
 def test_verificar_punto_resultado_esperado(zona_repo, caso: Dict[str, Any]):
-    """Verifica que verificar_punto devuelve el resultado esperado para cada punto."""
-    resultado = zona_repo.verificar_punto(lat=caso["lat"], lng=caso["lng"])
-
-    # Coordenadas devueltas correctas
-    assert resultado["lat"] == caso["lat"]
-    assert resultado["lng"] == caso["lng"]
+    """Verifica que la verificación de geocercas da el resultado esperado por punto."""
+    resultado = _verificar(zona_repo, caso["lat"], caso["lng"])
 
     # Permitida esperada
     assert resultado["permitida"] == caso["esperado_permitida"], (
@@ -105,7 +115,7 @@ def test_verificar_punto_resultado_esperado(zona_repo, caso: Dict[str, Any]):
 
 def test_verificar_punto_prohibida_no_permitida(zona_repo):
     """Caso crítico: un punto dentro de zona prohibida debe dar permitida=false."""
-    resultado = zona_repo.verificar_punto(lat=4.7110, lng=-74.07165)
+    resultado = _verificar(zona_repo, 4.7110, -74.07165)
     assert resultado["permitida"] is False
     assert any(z["tipo"] == "prohibida" for z in resultado["zonas"])
     assert any("Prohibida" in z["nombre"] for z in resultado["zonas"])
@@ -113,6 +123,6 @@ def test_verificar_punto_prohibida_no_permitida(zona_repo):
 
 def test_verificar_punto_fuera_todas_permitida(zona_repo):
     """Caso crítico: un punto fuera de todas las zonas debe dar permitida=true."""
-    resultado = zona_repo.verificar_punto(lat=4.7125, lng=-74.0721)
+    resultado = _verificar(zona_repo, 4.7125, -74.0721)
     assert resultado["permitida"] is True
     assert resultado["zonas"] == []
