@@ -1,0 +1,127 @@
+# Despliegue continuo — Viajes y zonas (Issue #12).
+#
+# Regla del proyecto: NO se usa el evento `push`. El despliegue se dispara al
+# FUSIONAR un PR hacia `main` (pull_request cerrado con merged == true).
+#
+# Plataforma (según el diagrama del clúster):
+#   - ACR  (Azure Container Registry): ALMACENA las imágenes Docker.
+#   - ACA  (Azure Container Apps): EJECUTA los contenedores (jala la imagen de ACR).
+# Se despliegan DOS servicios por separado (CRUD y MID), cada uno su imagen y su
+# Container App, contra un PostgreSQL administrado.
+#
+# PENDIENTE DE INFRAESTRUCTURA: el workflow queda listo pero no se ejecuta de
+# verdad hasta crear en Azure el ACR, el entorno y los Container Apps, el
+# PostgreSQL, y cargar los GitHub Secrets de abajo.
+#
+# Secrets requeridos (Settings -> Secrets and variables -> Actions):
+#   AZURE_CREDENTIALS      JSON del Service Principal (az ad sp ... --sdk-auth)
+#   ACR_LOGIN_SERVER       servidor de ACR, p. ej. acrrodar.azurecr.io
+#   ACR_USERNAME           usuario administrador del ACR
+#   ACR_PASSWORD           contraseña del ACR
+#   AZURE_RESOURCE_GROUP   grupo de recursos, p. ej. rg-rodar-viajes
+#   ACA_APP_CRUD           nombre del Container App del CRUD
+#   ACA_APP_MID            nombre del Container App del MID
+#   GATEWAY_URL            URL pública del gateway
+#   GATEWAY_CLIENT_ID      client_id del MID en el gateway (mid-viajes)
+#   CUENTAS_URL            URL pública de Cuentas a través del gateway
+#   FLOTA_URL              URL pública de Flota a través del gateway
+# Secretos del propio Container App (se referencian con secretref, no se imprimen):
+#   database-url, gateway-secret, gateway-client-secret
+name: Deploy (merge a main)
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Evita despliegues simultáneos si se fusionan dos PRs seguidos a main.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Solo si el PR se FUSIONÓ (no si se cerró sin fusionar).
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 1. Publicar las imágenes en ACR (almacén), etiquetadas con el commit.
+      - name: Login a ACR
+        uses: azure/docker-login@v2
+        with:
+          login-server: ${{ secrets.ACR_LOGIN_SERVER }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Build y push CRUD
+        run: |
+          docker build -f services/viajes-crud/Dockerfile \
+            -t ${{ secrets.ACR_LOGIN_SERVER }}/viajes-crud:${IMAGE_TAG} .
+          docker push ${{ secrets.ACR_LOGIN_SERVER }}/viajes-crud:${IMAGE_TAG}
+
+      - name: Build y push MID
+        run: |
+          docker build -f services/viajes-mid/Dockerfile \
+            -t ${{ secrets.ACR_LOGIN_SERVER }}/viajes-mid:${IMAGE_TAG} .
+          docker push ${{ secrets.ACR_LOGIN_SERVER }}/viajes-mid:${IMAGE_TAG}
+
+      # 2. Desplegar en ACA (ejecución): cada Container App jala su imagen de ACR.
+      - name: Login a Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Desplegar CRUD en Azure Container Apps
+        uses: azure/cli@v2
+        with:
+          inlineScript: |
+            az containerapp update \
+              --name ${{ secrets.ACA_APP_CRUD }} \
+              --resource-group ${{ secrets.AZURE_RESOURCE_GROUP }} \
+              --image ${{ secrets.ACR_LOGIN_SERVER }}/viajes-crud:${IMAGE_TAG} \
+              --set-env-vars \
+                DATABASE_URL=secretref:database-url \
+                GATEWAY_SECRET=secretref:gateway-secret
+
+      - name: Desplegar MID en Azure Container Apps
+        uses: azure/cli@v2
+        with:
+          inlineScript: |
+            az containerapp update \
+              --name ${{ secrets.ACA_APP_MID }} \
+              --resource-group ${{ secrets.AZURE_RESOURCE_GROUP }} \
+              --image ${{ secrets.ACR_LOGIN_SERVER }}/viajes-mid:${IMAGE_TAG} \
+              --set-env-vars \
+                GATEWAY_URL=${{ secrets.GATEWAY_URL }} \
+                GATEWAY_TOKEN_URL= \
+                GATEWAY_CLIENT_ID=${{ secrets.GATEWAY_CLIENT_ID }} \
+                GATEWAY_CLIENT_SECRET=secretref:gateway-client-secret \
+                TOKEN_SCOPE="usuarios:leer billetera:escribir vehiculos:leer vehiculos:escribir viajes:leer viajes:escribir zonas:leer" \
+                HTTP_TIMEOUT_S=15 \
+                CUENTAS_URL=${{ secrets.CUENTAS_URL }} \
+                FLOTA_URL=${{ secrets.FLOTA_URL }} \
+                CUENTAS_MID_URL=${{ secrets.GATEWAY_URL }}/liquidacion \
+                VIAJES_URL=${{ secrets.GATEWAY_URL }}/viajes
+
+      # 3. Prueba de humo: /health de cada servicio debe responder 200.
+      - name: Smoke test /health
+        uses: azure/cli@v2
+        with:
+          inlineScript: |
+            CRUD_FQDN=$(az containerapp show -n ${{ secrets.ACA_APP_CRUD }} \
+              -g ${{ secrets.AZURE_RESOURCE_GROUP }} \
+              --query properties.configuration.ingress.fqdn -o tsv)
+            MID_FQDN=$(az containerapp show -n ${{ secrets.ACA_APP_MID }} \
+              -g ${{ secrets.AZURE_RESOURCE_GROUP }} \
+              --query properties.configuration.ingress.fqdn -o tsv)
+            echo "Verificando https://$CRUD_FQDN/health"
+            curl -fsS "https://$CRUD_FQDN/health"
+            echo "Verificando https://$MID_FQDN/health"
+            curl -fsS "https://$MID_FQDN/health"

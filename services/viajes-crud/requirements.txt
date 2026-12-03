@@ -1,0 +1,12 @@
+# API CRUD, persistencia PostgreSQL/PostGIS y pruebas de integración.
+alembic>=1.13,<2
+fastapi==0.111.0
+GeoAlchemy2>=0.15,<1
+httpx==0.27.0
+pydantic>=2.6,<3
+pydantic-settings>=2.6,<3
+psycopg2-binary>=2.9,<3
+pytest>=8.2,<9
+python-dotenv>=1,<2
+SQLAlchemy==2.0.29
+uvicorn[standard]==0.30.6

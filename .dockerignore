@@ -1,0 +1,19 @@
+# Contexto de build mínimo: fuera todo lo que no necesita la imagen.
+.git
+.github
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+.env
+*.md
+docs/
+.postman.json
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
