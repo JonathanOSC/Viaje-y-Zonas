@@ -1,0 +1,37 @@
+{
+  "version": "0.1",
+  "project": {
+    "name": "Rodar - MID Viajes y Zonas",
+    "baseUrl": "http://localhost:8080",
+    "descripcion": "Integraciones de salida del MID de Viajes (Issue #6): Cuentas, Flota y Gateway. Rutas y scopes verificados contra gateway/settings/rutas.json de NacisCric-2908/ApiGateway (main)."
+  },
+  "default": {
+    "workspace": "rodar-mid-viajes",
+    "collection": "gateway-mid-viajes",
+    "environment": "local"
+  },
+  "workspaces": {
+    "rodar-mid-viajes": {
+      "id": "aad17525-fa41-421b-91a3-9773471e2866",
+      "name": "Rodar - MID Viajes y Zonas",
+      "type": "personal"
+    }
+  },
+  "collections": {
+    "gateway-mid-viajes": {
+      "id": "96cc88e5-7f65-457c-a467-118800015f67",
+      "uid": "54583876-96cc88e5-7f65-457c-a467-118800015f67",
+      "name": "Rodar Gateway - MID Viajes (Issue #6)",
+      "workspace": "rodar-mid-viajes",
+      "requestCount": 6
+    }
+  },
+  "environments": {
+    "local": {
+      "id": "3800517f-b8ee-4259-ae6c-1faed73459a1",
+      "uid": "54583876-3800517f-b8ee-4259-ae6c-1faed73459a1",
+      "name": "Rodar - Local (gateway)",
+      "workspace": "rodar-mid-viajes"
+    }
+  }
+}

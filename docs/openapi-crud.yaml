@@ -1,8 +1,11 @@
-openapi: 3.1.0
+openapi: 3.0.3
 info:
   title: Viajes y Zonas - API CRUD
   version: 1.1.0
   description: Persistencia y consulta de viajes y administración de zonas geográficas.
+  license:
+    name: Proprietary
+    url: https://github.com/JonathanOSC/Viaje-y-Zonas
 servers:
   - url: https://{gatewayHost}
     variables:
@@ -10,8 +13,11 @@ servers:
         default: gateway.example.test
 tags:
   - name: Viajes
+    description: Administración y consulta de viajes.
   - name: Zonas
+    description: Administración y consulta de zonas geográficas.
   - name: Salud
+    description: Comprobaciones de disponibilidad del servicio.
 paths:
   /viajes:
     get:
@@ -74,6 +80,12 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: El vehículo ya tiene un viaje iniciado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /viajes/{id}:
     parameters:
       - name: id
@@ -304,22 +316,42 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
   /health:
     get:
+      operationId: healthCheck
       tags: [Salud]
       summary: Liveness
       security: []
       responses:
+        '400':
+          description: Solicitud inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Servicio vivo
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+        '503':
+          description: El servicio no está disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /ready:
     get:
+      operationId: readinessCheck
       tags: [Salud]
       summary: Readiness
       security: []
       responses:
+        '400':
+          description: Solicitud inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Persistencia disponible
           content:
@@ -407,19 +439,18 @@ components:
       type: object
       required: [type, coordinates]
       properties:
-        type: { type: string, const: Point }
+        type: { type: string, enum: [Point] }
         coordinates:
           type: array
           minItems: 2
           maxItems: 2
-          prefixItems:
-            - { type: number, minimum: -180, maximum: 180 }
-            - { type: number, minimum: -90, maximum: 90 }
+          items:
+            type: number
     GeoJsonPolygon:
       type: object
       required: [type, coordinates]
       properties:
-        type: { type: string, const: Polygon }
+        type: { type: string, enum: [Polygon] }
         coordinates:
           type: array
           description: Primer anillo exterior y huecos opcionales.
@@ -430,9 +461,8 @@ components:
               type: array
               minItems: 2
               maxItems: 2
-              prefixItems:
-                - { type: number }
-                - { type: number }
+              items:
+                type: number
     Viaje:
       type: object
       required: [id, usuarioId, vehiculoId, estado, inicioEn, origen]
@@ -443,26 +473,25 @@ components:
         estado: { $ref: '#/components/schemas/EstadoViaje' }
         inicioEn: { type: string, format: date-time }
         finEn:
-          oneOf:
-            - { type: string, format: date-time }
-            - { type: 'null' }
+          type: string
+          format: date-time
+          nullable: true
         origen: { $ref: '#/components/schemas/GeoJsonPoint' }
         destino:
-          oneOf:
+          type: object
+          nullable: true
+          allOf:
             - $ref: '#/components/schemas/GeoJsonPoint'
-            - type: 'null'
         minutos:
-          oneOf:
-            - { type: integer, minimum: 0 }
-            - { type: 'null' }
+          type: integer
+          minimum: 0
+          nullable: true
         zonaDestinoId:
-          oneOf:
-            - { type: string }
-            - { type: 'null' }
+          type: string
+          nullable: true
         observacion:
-          oneOf:
-            - { type: string }
-            - { type: 'null' }
+          type: string
+          nullable: true
     CrearViaje:
       type: object
       required: [usuarioId, vehiculoId, inicioEn, origen]
