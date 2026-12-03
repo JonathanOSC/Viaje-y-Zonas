@@ -10,10 +10,19 @@ _RESPONSE = {
     "display_name": "Calle 1, Bogotá, Colombia",
     "address": {
         "road": "Calle 1",
+        "neighbourhood": "La Candelaria",
+        "suburb": "Santa Fe",
         "city": "Bogotá",
-        "country": "Colombia",
-        "internal_debug": "must not be exposed",
+        "state": "Bogotá D.C.",
+        "ISO3166-2-lvl4": "CO-DC",
+        "region": "RAP (Especial) Central",
         "postcode": 110111,
+        "country": "Colombia",
+        "country_code": "co",
+        # Valores no escalares/nulos: deben descartarse al aplanar el address.
+        "coordinates": {"lat": 4.711, "lon": -74.071},
+        "alt_names": ["Bogota", "Santafe"],
+        "house_number": None,
     },
 }
 
@@ -67,13 +76,79 @@ def test_reverse_geocoding_mapea_respuesta_y_envia_identificacion():
     assert result.status == "resolved"
     assert result.provider == "nominatim"
     assert result.display_name == _RESPONSE["display_name"]
-    assert result.address == {"road": "Calle 1", "city": "Bogotá", "country": "Colombia"}
+    # Se conserva el bloque address completo: todas las claves escalares,
+    # incluidas las estructuradas del punto consultado y las "extra".
+    assert result.address == {
+        "road": "Calle 1",
+        "neighbourhood": "La Candelaria",
+        "suburb": "Santa Fe",
+        "city": "Bogotá",
+        "state": "Bogotá D.C.",
+        "ISO3166-2-lvl4": "CO-DC",
+        "region": "RAP (Especial) Central",
+        "postcode": "110111",  # numérico normalizado a string
+        "country": "Colombia",
+        "country_code": "co",
+    }
+    # Las estructuras anidadas y los nulos no caben en el mapeo plano.
+    assert "coordinates" not in result.address
+    assert "alt_names" not in result.address
+    assert "house_number" not in result.address
     assert result.attribution == NOMINATIM_ATTRIBUTION
     assert requests[0].url.path == "/custom-reverse"
     assert requests[0].url.params["format"] == "jsonv2"
     assert requests[0].url.params["lat"] == "4.711"
     assert requests[0].url.params["lon"] == "-74.071"
     assert requests[0].headers["User-Agent"].startswith("Viajes-y-Zonas-Test")
+
+
+def test_address_parcial_conserva_solo_las_claves_presentes():
+    """Campos opcionales ausentes: el adaptador no inventa ni exige claves."""
+    parcial = {
+        "display_name": "Zona rural",
+        "address": {
+            "country": "Colombia",
+            "country_code": "co",
+            "ISO3166-2-lvl4": "CO-CUN",
+        },
+    }
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=parcial)
+
+    with NominatimAdapter(
+        settings(),
+        transport=httpx.MockTransport(handler),
+        clock=FakeClock().now,
+        sleeper=FakeClock().sleep,
+    ) as adapter:
+        result = adapter.reverse(4.5, -74.2)
+
+    assert result.status == "resolved"
+    assert result.address == {
+        "country": "Colombia",
+        "country_code": "co",
+        "ISO3166-2-lvl4": "CO-CUN",
+    }
+
+
+def test_resuelto_sin_bloque_address_devuelve_address_vacio():
+    """Respuesta resuelta pero sin `address`: address vacío, sin fallar."""
+    sin_address = {"display_name": "Punto en el mar"}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=sin_address)
+
+    with NominatimAdapter(
+        settings(),
+        transport=httpx.MockTransport(handler),
+        clock=FakeClock().now,
+        sleeper=FakeClock().sleep,
+    ) as adapter:
+        result = adapter.reverse(4.5, -74.2)
+
+    assert result.status == "resolved"
+    assert result.address == {}
 
 
 def test_cache_evita_llamadas_repetidas_y_expira_por_ttl():
