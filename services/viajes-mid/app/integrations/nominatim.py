@@ -12,23 +12,35 @@ import httpx
 from app.core.config import Settings
 
 NOMINATIM_ATTRIBUTION = "© OpenStreetMap contributors"
-_ADDRESS_FIELDS = frozenset(
-    {
-        "city",
-        "city_district",
-        "country",
-        "country_code",
-        "county",
-        "house_number",
-        "neighbourhood",
-        "postcode",
-        "road",
-        "state",
-        "suburb",
-        "town",
-        "village",
-    }
-)
+
+
+def _normalizar_address(raw_address: object) -> dict[str, str]:
+    """Conserva el bloque `address` completo de Nominatim.
+
+    Mantiene **todas** las claves presentes (incluidas `ISO3166-2-lvl4`,
+    `region`, `neighbourhood`, `suburb`, etc.), normalizando a `str` cualquier
+    valor escalar (p. ej. un `postcode` numérico) y descartando solo las claves
+    cuyo valor sea una estructura anidada (dict/list) o nula, que no caben en un
+    mapeo plano de dirección.
+    """
+    if not isinstance(raw_address, dict):
+        return {}
+
+    address: dict[str, str] = {}
+    for key, value in raw_address.items():
+        if not isinstance(key, str):
+            continue
+        if isinstance(value, str):
+            address[key] = value
+        elif isinstance(value, bool):
+            # bool es subclase de int; se trata como escalar textual explícito.
+            address[key] = "true" if value else "false"
+        elif isinstance(value, (int, float)):
+            if isinstance(value, float) and not math.isfinite(value):
+                continue
+            address[key] = str(value)
+        # dict, list, None y otros tipos no escalares se descartan.
+    return address
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,16 +125,7 @@ class NominatimAdapter:
         if not isinstance(display_name, str) or not display_name.strip():
             return self._resultado_degradado()
 
-        raw_address = payload.get("address")
-        address = (
-            {
-                key: value
-                for key, value in raw_address.items()
-                if key in _ADDRESS_FIELDS and isinstance(value, str)
-            }
-            if isinstance(raw_address, dict)
-            else {}
-        )
+        address = _normalizar_address(payload.get("address"))
         result = ReverseGeocodeResult(
             status="resolved",
             provider="nominatim",
