@@ -23,14 +23,16 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 > ```
 >
 > `GATEWAY_CLIENT_ID` y los cuatro alcances externos confirmados coinciden con
-> el catálogo. El MID además solicita `viajes:escribir` para su llamada
-> interna al CRUD; esa concesión está pendiente de autorización del líder del
+> el catálogo. El MID además solicita `viajes:leer`, `viajes:escribir` y
+> `zonas:leer` para consultar viajes, persistir en el CRUD propio y verificar
+> zonas; esas concesiones están pendientes de autorización del líder del
 > Gateway. El token dura `TOKEN_TTL_S=900` (15 min), emisor `rodar-gateway`,
 > audiencia `rodar` (RS256; el gateway lo valida, el MID no).
 >
-> El catálogo actual tampoco concede `viajes:leer` ni `zonas:leer`, que el MID
-> necesita para consultar viajes y verificar zonas. Deben autorizarse junto
-> con `viajes:escribir` para que el conjunto `TOKEN_SCOPE` completo sea válido.
+> Los permisos por scope del Gateway están **deshabilitados temporalmente para
+> pruebas**. Antes de reactivarlos, el catálogo debe autorizar esos tres scopes
+> adicionales a `mid-viajes` y redesplegarse, o el token será rechazado. Ver la
+> sección "Scopes que pide el token del MID".
 >
 > **Pendiente (no es contrato, es entrega de credenciales):** el líder del
 > gateway debe entregar por canal seguro la `GATEWAY_URL` desplegada y el
@@ -51,9 +53,20 @@ Las rutas públicas y los scopes de esta matriz se contrastaron contra
 | Consultar liquidaciones del usuario | `GET /usuarios/{usuarioId}/liquidaciones` | No publicada actualmente | GET | `usuarios:leer` | [ ] |
 | Crear liquidación pendiente | `POST /liquidaciones` con `cedula` y `referencia` | No publicada actualmente | POST | `billetera:escribir` | [ ] |
 
-El inicio necesita consultar las liquidaciones y crear una pendiente con
-`referencia` igual al ID del viaje. El catálogo del Gateway aún no publica
-estas dos operaciones CRUD.
+> **Contrato actual del Gateway para liquidaciones (26-11-2026).** El único
+> endpoint de liquidaciones publicado por el Gateway es
+> `POST /cuentas/liquidaciones`, que consulta por **ID de usuario** y enruta
+> hacia el **CRUD de Cuentas** (servicio de otro equipo del clúster, fuera de
+> este repositorio). **No existe un endpoint de "liquidaciones pendientes"**
+> como recurso publicado: la noción de "pendiente" es un estado del registro de
+> liquidación, no una ruta aparte. Este repositorio **solo consume** esas rutas;
+> no implementa ningún CRUD de cuentas ni de liquidaciones.
+
+El inicio de viaje consulta las liquidaciones del usuario y crea una pendiente
+con `referencia` igual al ID del viaje (ver `CuentasClient` en
+`clients/gateway.py`). Ambas operaciones dependen de que el líder del Gateway
+publique las rutas CRUD correspondientes; mientras tanto el catálogo del Gateway
+aún no las expone, y el flujo de inicio quedará bloqueado hasta esa publicación.
 
 ### MID de Liquidaciones de Cuentas
 
@@ -61,15 +74,19 @@ estas dos operaciones CRUD.
 |---|---|---|---|---|---|
 | Liquidar viaje | `POST /liquidaciones` con `viajeId` | `POST /cuentas/liquidaciones` | POST | `billetera:escribir` | [x] |
 
-La ruta está publicada por el Gateway hacia el MID de liquidaciones. Si Cuentas
+La ruta `POST /cuentas/liquidaciones` que usa la **finalización** (cuerpo con
+`viajeId`, ver `CuentasMidClient`) está publicada por el Gateway. Si Cuentas
 rechaza el cobro por saldo insuficiente, la liquidación se conserva pendiente;
 los fallos transitorios también se reportan como pendientes, sin afirmar que
 hubo cobro.
 
-El método `POST /cuentas/liquidaciones` está asignado al MID en el catálogo
-actual. No se puede usar esa misma combinación de método y ruta para el CRUD:
-el líder del Gateway debe publicar rutas CRUD distintas antes de habilitar la
-consulta y creación de pendientes al iniciar.
+> **Nota sobre la colisión de método y ruta.** `POST /cuentas/liquidaciones` se
+> distingue por el **cuerpo**: `{ "viajeId": ... }` es el disparo de cobro del
+> MID de liquidaciones; `{ "cedula", "referencia" }` es la creación de pendiente
+> del CRUD de Cuentas. El líder del Gateway debe confirmar cómo se resuelve ese
+> solape (por ejemplo, rutas distintas) antes de habilitar la creación y
+> consulta de pendientes al iniciar. El acceso de liquidaciones de Cuentas va del
+> Gateway **hacia el CRUD de Cuentas**, nunca hacia este MID.
 
 ### Persistencia propia de Viajes
 
@@ -97,18 +114,58 @@ es igual o superior a `SALDO_MINIMO`.
 > error. `cambiar estado` repite estado -> `409 transicion_invalida`; enviar
 > una `ubicacion` fuera de Bogotá al finalizar da `400 fuera_de_bogota`.
 
+### Verificación de zonas (ruta propia de Viajes y zonas)
+
+Integración P0 del clúster: **MID Flota → Gateway → Viajes y zonas**. La ruta
+pública y la ruta interna se mantienen **documentadas por separado** porque no
+coinciden: el Gateway reescribe la pública hacia la interna.
+
+| Concepto | Valor |
+|---|---|
+| Ruta pública (Gateway) | `GET /viajes/zonas/verificar?lat={lat}&lng={lng}` |
+| Ruta interna (CRUD de Viajes y zonas) | `GET /zonas/verificar?lat={lat}&lng={lng}` |
+| Query params permitidos | `lat`, `lng` |
+| Scope requerido | `zonas:leer` |
+| Respuesta | `{ "permitida": boolean, "zonas": [ { "id", "nombre", "tipo" } ] }` |
+| Confirmado contra `rutas.json` del Gateway | [x] |
+
+- **Punto permitido:** si el punto no cae en ninguna zona `prohibida`,
+  `permitida = true` (incluye el caso `zonas: []` fuera de toda zona, y las zonas
+  `recargo`/`parqueo`).
+- **Punto prohibido:** si cae en alguna zona `prohibida`, `permitida = false` y
+  la zona aparece en `zonas`.
+
+El MID consume **solo** la ruta pública (ver `ViajesClient.verificar_zona` en
+`clients/gateway.py`). La ruta interna `/zonas/verificar` la implementa el CRUD
+de este repositorio (`services/viajes-crud`, router `zonas.py` con prefijo
+`/zonas`) y coincide con el contrato OpenAPI (`docs/openapi-crud.yaml`) y con la
+semilla acordada con Flota (`docs/zonas-semilla.md`, `docs/puntos-prueba.md`).
+
 ### Scopes que pide el token del MID
 
-El MID solicita un token OAuth2 (client credentials) con el conjunto:
+El MID solicita un token OAuth2 (client credentials) con el conjunto
+(`TOKEN_SCOPE` en `.env.example` y `core/config.py`):
 
 ```
-usuarios:leer billetera:escribir vehiculos:leer vehiculos:escribir viajes:escribir
+usuarios:leer billetera:escribir vehiculos:leer vehiculos:escribir viajes:leer viajes:escribir zonas:leer
 ```
 
-Configurable en `TOKEN_SCOPE`. El Gateway debe conceder `viajes:escribir` al
-cliente MID para la llamada interna al CRUD; confirmar esa autorización con su
-líder antes de integrar contra el Gateway compartido. El Gateway exige el scope
-por ruta; pedir un alcance no concedido da `400 invalid_scope`.
+**Dónde se validan los scopes.** El backend (CRUD y MID) **no valida scopes
+internamente**: la autorización por scope es responsabilidad del **Gateway**. El
+CRUD solo valida la cabecera interna `X-Gateway-Secret` en su entrada (ver
+`core/security.py`); el MID únicamente **solicita** el token con el conjunto de
+scopes y adjunta el Bearer. Pedir un alcance no concedido da `400 invalid_scope`
+al pedir el token; una ruta sin scope concedido da `403` (no se reintenta).
+
+> **Estado del Gateway (pruebas).** Los permisos por scope del Gateway están
+> **deshabilitados temporalmente para pruebas**, por lo que hoy el recorrido
+> funciona aunque el catálogo no conceda todos los alcances. Para el despliegue
+> real, el catálogo `clientes.catalogo.json` debe **autorizar** a `mid-viajes`
+> los scopes `viajes:leer`, `viajes:escribir` y `zonas:leer` (además de los
+> cuatro ya confirmados) y **redesplegarse**; de lo contrario, al reactivar los
+> permisos el token será rechazado (`400 invalid_scope`) o la ruta responderá
+> `403`. Esto depende exclusivamente del Gateway y no se puede resolver desde
+> este repositorio.
 
 ## Gateway: autenticación y seguridad
 
