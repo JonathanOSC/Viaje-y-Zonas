@@ -51,7 +51,9 @@ ruta pública; nunca la URL interna del microservicio.
 - [x] Prueba simulada de Flota → Gateway → Viajes y zonas: cubierta por
       `services/viajes-mid/tests/test_flujo_e2e_simulado.py` (casos `recargo`,
       `prohibida` y fuera de localidad, con el Gateway simulado respondiendo en
-      la ruta pública `/viajes/zonas/verificar`).
+      la ruta pública `/viajes/zonas/verificar`). Complementada por las pruebas
+      punto-en-polígono con PostGIS real (`tests/test_puntos.py`,
+      `services/viajes-crud/tests/test_zonas_postgis.py`).
 - [x] Mantener documentadas por separado la ruta pública y la ruta interna
       (este documento, `docs/integraciones-mid.md`, `docs/openapi-crud.yaml`,
       `README.md`).
@@ -92,16 +94,34 @@ cd services/viajes-mid
 py -m pytest tests/test_flujo_e2e_simulado.py -q
 ```
 
-### Prueba de integración con PostGIS (opcional, requiere BD)
+### Prueba de integración con PostGIS (requiere BD)
+
+Dos juegos de pruebas verifican el recorrido real punto-en-polígono con PostGIS:
 
 ```bash
-docker compose up -d
-python scripts/apply_migrations.py
-python scripts/seed.py
+# BD de pruebas con PostGIS (ejemplo con contenedor efímero en el puerto 5440)
+docker run -d --name vz-test-db -e POSTGRES_USER=viajes -e POSTGRES_PASSWORD=testpw \
+  -e POSTGRES_DB=viajes_zonas_test -p 127.0.0.1:5440:5432 postgis/postgis:16-3.4
+
+# Esquema + semilla (4 zonas de docs/zonas-semilla.md)
 cd services/viajes-crud
-# con TEST_DATABASE_URL apuntando a una BD de pruebas con PostGIS
-py -m pytest tests/test_zonas_postgis.py -q
+DATABASE_URL=postgresql+psycopg://viajes:testpw@localhost:5440/viajes_zonas_test \
+DATABASE_SSL_MODE=disable python -m alembic upgrade head
+DATABASE_URL=postgresql+psycopg://viajes:testpw@localhost:5440/viajes_zonas_test \
+DATABASE_SSL_MODE=disable python -m app.db.seed
+
+# 1) Pruebas de puntos (raíz): punto prohibido y permitido con el repositorio real
+DATABASE_URL=postgresql+psycopg://viajes:testpw@localhost:5440/viajes_zonas_test \
+DATABASE_SSL_MODE=disable python -m pytest tests/test_puntos.py -q   # 7 passed
+
+# 2) Pruebas de integración del endpoint del CRUD con PostGIS
+TEST_DATABASE_URL=postgresql+psycopg://viajes:testpw@localhost:5440/viajes_zonas_test \
+python -m pytest services/viajes-crud/tests/test_zonas_postgis.py -q  # 10 passed
 ```
+
+Verificado el 26-11: `tests/test_puntos.py` → **7 passed**;
+`test_zonas_postgis.py` → **10 passed**. (Sin `DATABASE_URL`/`TEST_DATABASE_URL`
+estas pruebas se omiten con `skip`, no fallan.)
 
 Puntos de referencia de la semilla (ver `docs/puntos-prueba.md`):
 - **Prohibido:** `lat=4.7110`, `lng=-74.07165` → `permitida: false`
