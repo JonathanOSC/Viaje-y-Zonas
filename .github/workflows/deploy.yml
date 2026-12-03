@@ -100,13 +100,15 @@ jobs:
               --image ${{ secrets.ACR_LOGIN_SERVER }}/viajes-mid:${IMAGE_TAG} \
               --set-env-vars \
                 GATEWAY_URL=${{ secrets.GATEWAY_URL }} \
-                GATEWAY_TOKEN_URL=${{ secrets.GATEWAY_URL }}/token \
+                GATEWAY_TOKEN_URL= \
                 GATEWAY_CLIENT_ID=${{ secrets.GATEWAY_CLIENT_ID }} \
                 GATEWAY_CLIENT_SECRET=secretref:gateway-client-secret \
                 TOKEN_SCOPE="usuarios:leer billetera:escribir vehiculos:leer vehiculos:escribir viajes:leer viajes:escribir zonas:leer" \
                 HTTP_TIMEOUT_S=15 \
                 CUENTAS_URL=${{ secrets.CUENTAS_URL }} \
-                FLOTA_URL=${{ secrets.FLOTA_URL }}
+                FLOTA_URL=${{ secrets.FLOTA_URL }} \
+                CUENTAS_MID_URL=${{ secrets.GATEWAY_URL }}/liquidacion \
+                VIAJES_URL=${{ secrets.GATEWAY_URL }}/viajes
 
       # 3. Prueba de humo: /health de cada servicio debe responder 200.
       - name: Smoke test /health
